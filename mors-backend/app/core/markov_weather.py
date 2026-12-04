@@ -1,52 +1,23 @@
 import random
 
+from app import balance
 from app.models.enums import WeatherState
 
 
+# Alias del balance por defecto (para código existente); el motor lee balance.CURRENT.
 TRANSITION_MATRIX = {
-    WeatherState.CLEAR: {
-        WeatherState.CLEAR: 0.60,
-        WeatherState.CLOUDY: 0.25,
-        WeatherState.WIND: 0.10,
-        WeatherState.STORM: 0.04,
-        WeatherState.WHITEOUT: 0.01,
-    },
-    WeatherState.CLOUDY: {
-        WeatherState.CLEAR: 0.20,
-        WeatherState.CLOUDY: 0.50,
-        WeatherState.WIND: 0.20,
-        WeatherState.STORM: 0.08,
-        WeatherState.WHITEOUT: 0.02,
-    },
-    WeatherState.WIND: {
-        WeatherState.CLEAR: 0.10,
-        WeatherState.CLOUDY: 0.25,
-        WeatherState.WIND: 0.40,
-        WeatherState.STORM: 0.20,
-        WeatherState.WHITEOUT: 0.05,
-    },
-    WeatherState.STORM: {
-        WeatherState.CLEAR: 0.05,
-        WeatherState.CLOUDY: 0.15,
-        WeatherState.WIND: 0.35,
-        WeatherState.STORM: 0.35,
-        WeatherState.WHITEOUT: 0.10,
-    },
-    WeatherState.WHITEOUT: {
-        WeatherState.CLEAR: 0.02,
-        WeatherState.CLOUDY: 0.08,
-        WeatherState.WIND: 0.20,
-        WeatherState.STORM: 0.40,
-        WeatherState.WHITEOUT: 0.30,
-    },
+    WeatherState(w): dict(zip(WeatherState, row))
+    for w, row in balance.CURRENT.weather.transitions.items()
 }
 
 
+_STATES = list(WeatherState)
+
+
 def next_weather(current: WeatherState, rng=random) -> WeatherState:
-    trans = TRANSITION_MATRIX[current]
-    states = list(trans.keys())
-    probs = list(trans.values())
-    return rng.choices(states, weights=probs, k=1)[0]
+    # Filas en el orden de WeatherState (CLEAR, CLOUDY, WIND, STORM, WHITEOUT); ver balance.toml
+    probs = balance.CURRENT.weather.transitions[current]  # (str, Enum): mismo hash que el string
+    return rng.choices(_STATES, weights=probs, k=1)[0]
 
 
 def generate_forecast(
@@ -62,17 +33,19 @@ def generate_forecast(
 def compute_forecast_reliability(
     altitude: float, is_night: bool, current_weather: WeatherState
 ) -> float:
+    B = balance.CURRENT
+    F = B.weather.forecast
     reliability = 1.0
 
-    if altitude > 8000:
-        reliability -= 0.15
-    elif altitude > 7000:
-        reliability -= 0.08
+    if altitude > B.altitude.death_zone:
+        reliability -= F.penalty_death_zone
+    elif altitude > B.altitude.high:
+        reliability -= F.penalty_high
 
     if is_night:
-        reliability -= 0.10
+        reliability -= F.penalty_night
 
     if current_weather in (WeatherState.STORM, WeatherState.WHITEOUT):
-        reliability -= 0.10
+        reliability -= F.penalty_bad_weather
 
     return max(0.0, reliability)

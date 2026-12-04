@@ -2,16 +2,15 @@ import random
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from app import balance
 from app.models.enums import (
     ActionType,
     DeathCause,
     SessionStatus,
     WeatherState,
-    WEATHER_MODIFIERS,
 )
 from app.models.game_state import Consumables, GameState, PlayerStats, TurnDeltas
 from app.models.roles import RoleSpecialAbility
-from app.models.roles_registry import ROLES
 
 
 def _validate_action(state: GameState, action: ActionType) -> None:
@@ -26,7 +25,8 @@ def _validate_action(state: GameState, action: ActionType) -> None:
     if action == ActionType.SECURE_ROUTE and state.consumables.rope_sections <= 0:
         raise ValueError("Sin cuerdas disponibles. No podés asegurar la ruta sin secciones de cuerda.")
     if action == ActionType.USE_FREE_HEAL:
-        if state.role not in ROLES or ROLES[state.role].special_ability != RoleSpecialAbility.MEDICO_FREE_HEAL:
+        role_cfg = balance.CURRENT.roles.get(state.role)
+        if role_cfg is None or role_cfg.special_ability != RoleSpecialAbility.MEDICO_FREE_HEAL.value:
             raise ValueError("Tu rol no tiene la habilidad de curación gratuita.")
         if state.free_heal_used:
             raise ValueError("Curación gratuita ya utilizada. Solo podés usarla una vez por expedición.")
@@ -54,16 +54,20 @@ def _check_warnings(state: GameState, action: ActionType) -> list[str]:
     return warnings
 
 
-SUMMIT_ALTITUDE = 8611.0
-DEATH_ZONE = 8000.0
-STARTING_ALTITUDE = 5200.0
-BASE_STAMINA_COST = 12.0  # Reduced from 15 → more forgiving base cost
-AGGRESSIVE_ALTITUDE_GAIN = 280.0
-NORMAL_ALTITUDE_GAIN = 150.0
-DESCENT_ALTITUDE = 200.0
+# Todos los números del motor salen de app/balance.toml (balance.CURRENT), que
+# se lee en cada llamada para que balance.use_balance() funcione. Estas
+# constantes son solo alias del balance por defecto, para código existente.
+SUMMIT_ALTITUDE = balance.CURRENT.altitude.summit
+DEATH_ZONE = balance.CURRENT.altitude.death_zone
+STARTING_ALTITUDE = balance.CURRENT.altitude.start
 
 
-@dataclass
+def _weather_mod(weather: WeatherState) -> float:
+    # WeatherState es (str, Enum): el miembro y su string tienen el mismo hash
+    return balance.CURRENT.weather.modifiers[weather]
+
+
+@dataclass(frozen=True, slots=True)
 class RoleModifiers:
     """Único lugar donde se traducen las habilidades de un rol a números del motor.
 
@@ -79,29 +83,28 @@ class RoleModifiers:
 
 
 def _oxygen_mod(oxygen_pct: float, altitude: float, valve_open: bool = False) -> float:
+    B = balance.CURRENT
+    O = B.oxygen
     if valve_open and oxygen_pct > 0:
-        return 0.75
-    
+        return O.valve_open_mod
+
     base_mod = 1.0
-    if oxygen_pct > 50:
-        base_mod = 0.8
-    elif oxygen_pct < 30:
-        base_mod = 1.4
-        
-    if altitude >= 7000.0:
-        return base_mod * 1.3
+    if oxygen_pct > O.high_pct:
+        base_mod = O.high_pct_mod
+    elif oxygen_pct < O.low_pct:
+        base_mod = O.low_pct_mod
+
+    if altitude >= B.altitude.high:
+        return base_mod * O.high_altitude_mult
     return base_mod
 
 
 def _willpower_penalty(willpower: float) -> float:
-    if willpower >= 30:
-        return 1.0
-    elif willpower >= 20:
-        return 1.05
-    elif willpower >= 10:
-        return 1.15
-    else:
-        return 1.25
+    W = balance.CURRENT.willpower
+    for threshold, multiplier in W.penalty_tiers:
+        if willpower >= threshold:
+            return multiplier
+    return W.penalty_floor
 
 
 def _stamina_cost(
@@ -112,15 +115,16 @@ def _stamina_cost(
     oxygen_valve_open: bool = False,
     stamina_cost_multiplier: float = 1.0,
 ) -> float:
-    altitude_factor = 1 + (altitude / 8000) ** 2
-    weather_mod = WEATHER_MODIFIERS[weather]
+    B = balance.CURRENT
+    altitude_factor = 1 + (altitude / B.altitude.stamina_scale) ** 2
+    weather_mod = _weather_mod(weather)
     ox_mod = _oxygen_mod(oxygen_pct, altitude, oxygen_valve_open)
     wp_mod = _willpower_penalty(willpower)
-    return BASE_STAMINA_COST * altitude_factor * weather_mod * ox_mod * wp_mod * stamina_cost_multiplier
+    return B.stamina.base_cost * altitude_factor * weather_mod * ox_mod * wp_mod * stamina_cost_multiplier
 
 
 def _night_penalty(is_night: bool) -> float:
-    return 1.3 if is_night else 1.0
+    return balance.CURRENT.stamina.night_multiplier if is_night else 1.0
 
 
 def _body_temp_delta(
@@ -129,15 +133,16 @@ def _body_temp_delta(
     is_night: bool,
     route_secured: int,
 ) -> float:
-    # Reduced base drop: 0.05°C/turn (was 0.1) — a well-equipped climber manages cold
-    base_drop = 0.05
-    altitude_factor = (altitude - STARTING_ALTITUDE) / 1000.0
-    weather_factor = WEATHER_MODIFIERS[weather] - 1.0
-    night_factor = 0.15 if is_night else 0.0  # Night is harsher but not extreme
-    secured_reduction = min(0.08, route_secured * 0.015)
+    B = balance.CURRENT
+    T = B.body_temp
+    base_drop = T.drop_base
+    altitude_factor = (altitude - B.altitude.start) / 1000.0
+    weather_factor = _weather_mod(weather) - 1.0
+    night_factor = T.drop_night if is_night else 0.0
+    secured_reduction = min(T.route_reduction_max, route_secured * T.route_reduction_per_turn)
 
-    delta = -(base_drop + altitude_factor * 0.03 + weather_factor * 0.08 + night_factor - secured_reduction)
-    return max(delta, -4.0)
+    delta = -(base_drop + altitude_factor * T.drop_per_km + weather_factor * T.drop_per_weather + night_factor - secured_reduction)
+    return max(delta, -T.drop_max)
 
 
 def _willpower_delta(
@@ -148,52 +153,58 @@ def _willpower_delta(
     weather: WeatherState,
     oxygen_flowing: bool = False,
 ) -> float:
-    base = 0.5
-    altitude_factor = (altitude - STARTING_ALTITUDE) / 1000.0
-    night_factor = 0.3 if is_night else 0.0
-    death_zone_factor = turns_above_8000 * 0.15
+    B = balance.CURRENT
+    W = B.willpower
+    base = W.decay_base
+    altitude_factor = (altitude - B.altitude.start) / 1000.0
+    night_factor = W.decay_night if is_night else 0.0
+    death_zone_factor = turns_above_8000 * W.decay_per_death_zone_turn
 
-    alt_penalty = altitude_factor * 0.1
+    alt_penalty = altitude_factor * W.decay_per_km
     dz_penalty = death_zone_factor
     if oxygen_flowing:
-        alt_penalty *= 0.5
-        dz_penalty *= 0.5
+        alt_penalty *= W.decay_oxygen_factor
+        dz_penalty *= W.decay_oxygen_factor
 
     delta = -(base + alt_penalty + night_factor + dz_penalty)
     if weather == WeatherState.WHITEOUT:
-        delta -= 1.0
-    return max(delta, -15.0)
+        delta -= W.decay_whiteout
+    return max(delta, -W.decay_max)
 
 
 def _camp_stamina_recovery(weather: WeatherState, is_night: bool) -> float:
     """CAMP recovers stamina. Amount depends on conditions."""
-    base_recovery = 30.0
+    C = balance.CURRENT.actions.camp
+    base_recovery = C.recovery_default
     if weather == WeatherState.CLEAR:
-        base_recovery = 40.0
+        base_recovery = C.recovery_clear
     elif weather in (WeatherState.STORM, WeatherState.WHITEOUT):
-        base_recovery = 15.0
+        base_recovery = C.recovery_bad_weather
     if is_night:
-        base_recovery *= 0.85
+        base_recovery *= C.recovery_night_mult
     return base_recovery
 
 
 def _camp_temp_recovery(has_gas: bool, weather: WeatherState) -> float:
     """CAMP temperature recovery. Gas heats the tent, making a significant difference."""
-    base = 3.0
+    C = balance.CURRENT.actions.camp
+    base = C.temp_base
     if has_gas:
-        base += 2.0  # Gas canisters provide meaningful heating
+        base += C.temp_gas_bonus
     if weather in (WeatherState.STORM, WeatherState.WHITEOUT):
-        base -= 1.0  # Storm reduces heating effectiveness
-    return max(base, 1.0)
+        base -= C.temp_bad_weather_penalty
+    return max(base, C.temp_min)
 
 
 def _eat_stamina_recovery(altitude: float) -> float:
     """EAT recovery scales down at altitude (body absorbs less at high altitude)."""
-    if altitude >= DEATH_ZONE:
-        return 10.0
-    elif altitude >= 7000:
-        return 15.0
-    return 20.0
+    B = balance.CURRENT
+    E = B.actions.eat
+    if altitude >= B.altitude.death_zone:
+        return E.recovery_death_zone
+    elif altitude >= B.altitude.high:
+        return E.recovery_high
+    return E.recovery_low
 
 
 def _process_action(
@@ -205,6 +216,8 @@ def _process_action(
 ) -> tuple[GameState, TurnDeltas]:
     if role_mod is None:
         role_mod = RoleModifiers()
+    B = balance.CURRENT
+    A = B.actions
 
     # Copia equivalente a model_copy(deep=True) pero ~5× más barata: player y
     # consumables solo tienen primitivos y narrative_log es una lista de str
@@ -229,7 +242,7 @@ def _process_action(
         new_state.player.consecutive_aggressive_actions = 0
 
     weather = WeatherState(state.weather) if isinstance(state.weather, str) else state.weather
-    weather_mod = WEATHER_MODIFIERS[weather]
+    weather_mod = _weather_mod(weather)
 
     # Check Técnico altitude discount
     altitude_mult = role_mod.stamina_cost_multiplier
@@ -251,46 +264,47 @@ def _process_action(
             # WHITEOUT without rope blocks advance
             if weather == WeatherState.WHITEOUT and new_state.consumables.rope_sections == 0:
                 # Cannot advance — treat as REST with morale penalty
-                deltas.stamina_delta = 5.0
-                deltas.willpower_delta = -5.0
+                deltas.stamina_delta = A.advance_normal.blocked_stamina
+                deltas.willpower_delta = A.advance_normal.blocked_willpower
             else:
-                altitude_gain = NORMAL_ALTITUDE_GAIN
-                cost = stamina_cost * 1.0 * night_mult
+                altitude_gain = A.advance_normal.altitude_gain
+                cost = stamina_cost * A.advance_normal.stamina_mult * night_mult
                 deltas.altitude_delta = altitude_gain
                 deltas.stamina_delta = -cost
 
         case ActionType.ADVANCE_AGGRESSIVE:
             # WHITEOUT without rope blocks advance
             if weather == WeatherState.WHITEOUT and new_state.consumables.rope_sections == 0:
-                deltas.stamina_delta = 5.0
-                deltas.willpower_delta = -8.0
+                deltas.stamina_delta = A.advance_aggressive.blocked_stamina
+                deltas.willpower_delta = A.advance_aggressive.blocked_willpower
             else:
-                altitude_gain = AGGRESSIVE_ALTITUDE_GAIN
-                cost = stamina_cost * 1.8 * night_mult
+                altitude_gain = A.advance_aggressive.altitude_gain
+                cost = stamina_cost * A.advance_aggressive.stamina_mult * night_mult
                 deltas.altitude_delta = altitude_gain
                 deltas.stamina_delta = -cost
 
                 new_state.player.consecutive_aggressive_actions += 1
-                consecutive_penalty = new_state.player.consecutive_aggressive_actions * 0.08
+                F = A.fall
+                consecutive_penalty = new_state.player.consecutive_aggressive_actions * F.consecutive_penalty
 
-                fall_chance = 0.05 + (max(0, (100 - new_state.player.stamina) / 100 * 0.3) + consecutive_penalty) * weather_mod
-                fall_chance *= (1 - min(0.3, new_state.route_secured * 0.1))
+                fall_chance = F.base_chance + (max(0, (100 - new_state.player.stamina) / 100 * F.exhaustion_factor) + consecutive_penalty) * weather_mod
+                fall_chance *= (1 - min(F.rope_reduction_max, new_state.route_secured * F.rope_reduction_per_turn))
                 # Apply Sherpa fall resistance multiplier
                 fall_chance *= role_mod.fall_chance_multiplier
                 if rng.random() < fall_chance:
                     # Fall causes damage but does NOT directly kill — let passive damage handle death
-                    fall_damage = 20.0 + rng.uniform(0, 15.0)
+                    fall_damage = F.damage_min + rng.uniform(0, F.damage_range)
                     deltas.hp_delta = -fall_damage
 
         case ActionType.SECURE_ROUTE:
             if new_state.consumables.rope_sections > 0:
                 new_state.consumables.rope_sections -= 1
-                new_state.route_secured += 3
-                deltas.route_secured_delta = 3
-                deltas.stamina_delta = -stamina_cost * 0.6
+                new_state.route_secured += A.secure_route.route_turns
+                deltas.route_secured_delta = A.secure_route.route_turns
+                deltas.stamina_delta = -stamina_cost * A.secure_route.stamina_mult
             else:
                 # No rope: still takes effort with no benefit
-                deltas.stamina_delta = -stamina_cost * 0.3
+                deltas.stamina_delta = -stamina_cost * A.secure_route.no_rope_stamina_mult
 
         case ActionType.CAMP:
             # CAMP recovers stamina (RF-04.4) — does NOT cost stamina
@@ -302,16 +316,16 @@ def _process_action(
             # Camping letal sin gas en tormenta
             if weather in (WeatherState.STORM, WeatherState.WHITEOUT) and not has_gas_for_camp:
                 deltas.stamina_delta = 0.0
-                deltas.temp_delta = -4.0
-                deltas.hp_delta = -25.0
-                deltas.willpower_delta = -15.0
+                deltas.temp_delta = A.camp.lethal_temp
+                deltas.hp_delta = A.camp.lethal_hp
+                deltas.willpower_delta = A.camp.lethal_willpower
                 new_state.death_cause = DeathCause.DEAD_STORM
             else:
                 if new_state.consumables.food_rations > 0:
                     new_state.consumables.food_rations -= 1
-                    deltas.willpower_delta = 8.0
+                    deltas.willpower_delta = A.camp.willpower_with_food
                 else:
-                    deltas.willpower_delta = 2.0  # Rest still helps willpower even without food
+                    deltas.willpower_delta = A.camp.willpower_without_food  # Rest still helps willpower even without food
 
                 if has_gas_for_camp:
                     new_state.consumables.gas_canisters -= 1
@@ -322,9 +336,9 @@ def _process_action(
         case ActionType.USE_OXYGEN:
             if new_state.consumables.oxygen_tanks > 0:
                 new_state.consumables.oxygen_tanks -= 1
-                new_state.consumables.oxygen_pct = min(100.0, new_state.consumables.oxygen_pct + 30.0)
-                deltas.oxygen_delta = 30.0
-                deltas.willpower_delta = 10.0
+                new_state.consumables.oxygen_pct = min(100.0, new_state.consumables.oxygen_pct + B.oxygen.tank_refill)
+                deltas.oxygen_delta = B.oxygen.tank_refill
+                deltas.willpower_delta = B.oxygen.tank_willpower
             else:
                 deltas.oxygen_delta = 0.0
 
@@ -333,21 +347,21 @@ def _process_action(
                 new_state.consumables.food_rations -= 1
                 recovery = _eat_stamina_recovery(new_state.player.altitude)
                 deltas.stamina_delta = recovery
-                deltas.willpower_delta = 5.0
+                deltas.willpower_delta = A.eat.willpower
             # No food: no effect, no error
 
         case ActionType.DESCEND:
-            altitude_loss = DESCENT_ALTITUDE
-            cost = stamina_cost * 0.3
+            altitude_loss = A.descend.altitude_loss
+            cost = stamina_cost * A.descend.stamina_mult
             deltas.altitude_delta = -altitude_loss
             deltas.stamina_delta = -cost
-            deltas.temp_delta = 0.5
-            deltas.willpower_delta = -2.0
+            deltas.temp_delta = A.descend.temp
+            deltas.willpower_delta = A.descend.willpower
 
         case ActionType.REST:
-            deltas.stamina_delta = 10.0
-            deltas.temp_delta = 0.3
-            deltas.willpower_delta = -3.0
+            deltas.stamina_delta = A.rest.stamina
+            deltas.temp_delta = A.rest.temp
+            deltas.willpower_delta = A.rest.willpower
 
         case ActionType.USE_FREE_HEAL:
             if role_mod.free_heal_amount > 0 and not new_state.free_heal_used:
@@ -366,7 +380,7 @@ def _process_action(
 
     # Apply temperature delta from action
     if deltas.temp_delta != 0:
-        new_state.player.body_temp = max(0.0, min(38.0, new_state.player.body_temp + deltas.temp_delta))
+        new_state.player.body_temp = max(0.0, min(B.body_temp.max, new_state.player.body_temp + deltas.temp_delta))
 
     # Apply willpower delta from action
     if deltas.willpower_delta != 0:
@@ -377,14 +391,15 @@ def _process_action(
     if new_state.player.altitude > new_state.player.max_altitude_reached:
         new_state.player.max_altitude_reached = new_state.player.altitude
 
-    if new_state.player.altitude >= SUMMIT_ALTITUDE and new_state.player.hp > 0:
+    if new_state.player.altitude >= B.altitude.summit and new_state.player.hp > 0:
         new_state.status = SessionStatus.SUMMIT
 
-    # Death zone: +15 willpower bonus ONLY on first entry
-    if new_state.player.altitude >= DEATH_ZONE:
+    # Death zone: willpower bonus ONLY on first entry
+    if new_state.player.altitude >= B.altitude.death_zone:
         if not new_state.player.entered_death_zone:
-            deltas.willpower_delta += 15.0
-            new_state.player.willpower = min(100.0, new_state.player.willpower + 15.0)
+            bonus = B.willpower.death_zone_bonus
+            deltas.willpower_delta += bonus
+            new_state.player.willpower = min(100.0, new_state.player.willpower + bonus)
             new_state.player.entered_death_zone = True
         new_state.player.turns_above_8000 += 1
 
@@ -393,9 +408,11 @@ def _process_action(
 
 def _apply_passive_damage(state: GameState, deltas: TurnDeltas) -> None:
     """Apply damage from environmental and physiological effects."""
-    # Hypothermia: below 35°C → HP loss proportional to temperature deficit
-    if state.player.body_temp < 35.0:
-        hp_loss = (35.0 - state.player.body_temp) * 2.0
+    B = balance.CURRENT
+    T = B.body_temp
+    # Hypothermia: HP loss proportional to temperature deficit
+    if state.player.body_temp < T.hypothermia_threshold:
+        hp_loss = (T.hypothermia_threshold - state.player.body_temp) * T.hypothermia_hp_per_degree
         state.player.hp = max(0.0, state.player.hp - hp_loss)
         deltas.hp_delta -= hp_loss
         if state.player.hp <= 0 and state.death_cause is None:
@@ -403,7 +420,7 @@ def _apply_passive_damage(state: GameState, deltas: TurnDeltas) -> None:
 
     # Exhaustion: zero stamina → HP loss per turn
     if state.player.stamina <= 0:
-        hp_loss = 5.0
+        hp_loss = B.passive.exhaustion_hp
         state.player.hp = max(0.0, state.player.hp - hp_loss)
         deltas.hp_delta -= hp_loss
         if state.player.hp <= 0 and state.death_cause is None:
@@ -411,7 +428,7 @@ def _apply_passive_damage(state: GameState, deltas: TurnDeltas) -> None:
 
     # Willpower collapse: doubles HP loss rate from exhaustion
     if state.player.willpower <= 0 and state.player.stamina <= 0:
-        hp_loss = 2.5
+        hp_loss = B.passive.collapse_hp
         state.player.hp = max(0.0, state.player.hp - hp_loss)
         deltas.hp_delta -= hp_loss
 
@@ -422,6 +439,7 @@ def _apply_passive_damage(state: GameState, deltas: TurnDeltas) -> None:
 
 def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
     """Apply all passive per-turn effects."""
+    B = balance.CURRENT
     weather = WeatherState(state.weather) if isinstance(state.weather, str) else state.weather
 
     # Body temperature passive decay
@@ -447,16 +465,16 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
     state.player.willpower = max(0.0, min(100.0, state.player.willpower + wp_delta))
     deltas.willpower_delta += wp_delta
 
-    # Oxygen passive drain if valve is open and above 7000m
-    if state.player.altitude >= 7000.0 and state.consumables.oxygen_valve_open and state.consumables.oxygen_pct > 0:
-        o2_drain = 5.0
+    # Oxygen passive drain if valve is open at high altitude
+    if state.player.altitude >= B.altitude.high and state.consumables.oxygen_valve_open and state.consumables.oxygen_pct > 0:
+        o2_drain = B.oxygen.drain_per_turn
         old_o2 = state.consumables.oxygen_pct
         state.consumables.oxygen_pct = max(0.0, state.consumables.oxygen_pct - o2_drain)
         actual_drain = old_o2 - state.consumables.oxygen_pct
         deltas.oxygen_delta -= actual_drain
 
     # Clamp values
-    state.player.body_temp = max(0.0, min(38.0, state.player.body_temp))
+    state.player.body_temp = max(0.0, min(B.body_temp.max, state.player.body_temp))
     state.player.willpower = max(0.0, min(100.0, state.player.willpower))
 
     _apply_passive_damage(state, deltas)
@@ -472,28 +490,45 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
         state.route_secured = max(0, state.route_secured - 1)
 
 
+def is_night_turn(turn: int) -> bool:
+    t = balance.CURRENT.time
+    return turn % t.day_length >= t.night_starts
+
+
+_NO_ROLE = RoleModifiers()
+_role_mods_cache: tuple[object, dict[str, RoleModifiers]] | None = None
+
+
 def role_modifiers(role_id: str) -> RoleModifiers:
-    """RoleModifiers para un rol. Agregar un rol nuevo solo requiere tocar aquí."""
-    if not role_id or role_id not in ROLES:
-        return RoleModifiers()
+    """RoleModifiers para un rol (cacheado por balance activo; devuelve una copia)."""
+    global _role_mods_cache
+    cfg = balance.CURRENT
+    if _role_mods_cache is None or _role_mods_cache[0] is not cfg:
+        _role_mods_cache = (cfg, {rid: _build_mods(rid) for rid in cfg.roles})
+    mods = _role_mods_cache[1].get(role_id) if role_id else None
+    return mods if mods is not None else _NO_ROLE
 
-    role_def = ROLES[role_id]
-    params = role_def.ability_params
-    mod = RoleModifiers(stamina_cost_multiplier=role_def.stamina_cost_multiplier)
 
-    match role_def.special_ability:
+def _build_mods(role_id: str) -> RoleModifiers:
+    """Traduce la habilidad de un rol a números. Agregar un rol solo requiere balance.toml."""
+    role_cfg = balance.CURRENT.roles[role_id]
+
+    params = role_cfg.ability_params
+    kw: dict = {"stamina_cost_multiplier": role_cfg.stamina_cost_multiplier}
+
+    match RoleSpecialAbility(role_cfg.special_ability):
         case RoleSpecialAbility.SHERPA_FALL_RESISTANCE:
-            mod.fall_chance_multiplier = params.get("fall_chance_multiplier", 1.0)
+            kw["fall_chance_multiplier"] = params.get("fall_chance_multiplier", 1.0)
         case RoleSpecialAbility.TECNICO_ALTITUDE_DISCOUNT:
-            mod.altitude_threshold = params.get("altitude_threshold", 0)
-            mod.altitude_stamina_discount = params.get("stamina_discount", 1.0)
+            kw["altitude_threshold"] = params.get("altitude_threshold", 0)
+            kw["altitude_stamina_discount"] = params.get("stamina_discount", 1.0)
         case RoleSpecialAbility.MEDICO_FREE_HEAL:
-            mod.free_heal_amount = params.get("free_heal_amount", 0)
-            mod.hp_event_mitigation = params.get("hp_event_mitigation", 0.0)
+            kw["free_heal_amount"] = params.get("free_heal_amount", 0)
+            kw["hp_event_mitigation"] = params.get("hp_event_mitigation", 0.0)
         case RoleSpecialAbility.INVESTIGATOR_FORECAST:
-            mod.forecast_reliability_bonus = params.get("forecast_reliability_bonus", 0.0)
+            kw["forecast_reliability_bonus"] = params.get("forecast_reliability_bonus", 0.0)
 
-    return mod
+    return RoleModifiers(**kw)
 
 
 def _build_role_modifiers(state: GameState) -> RoleModifiers:
@@ -512,7 +547,7 @@ def process(state: GameState, action: ActionType, rng=random) -> tuple[GameState
     _validate_action(state, action)
     warnings = _check_warnings(state, action)
 
-    is_night = state.turn % 24 >= 12
+    is_night = is_night_turn(state.turn)
     role_mod = _build_role_modifiers(state)
 
     new_state, deltas = _process_action(state, action, is_night, role_mod=role_mod, rng=rng)

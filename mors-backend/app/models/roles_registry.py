@@ -1,89 +1,28 @@
+"""Roles del juego, construidos desde app/balance.toml (sección [roles])."""
+from app import balance
+
 from .roles import RoleDefinition, RoleSpecialAbility
 
-ROLES: dict[str, RoleDefinition] = {
-    "sherpa": RoleDefinition(
-        id="sherpa",
-        display_name="Sherpa",
-        difficulty="Easy",
-        hp_delta=5,
-        stamina_delta=15,
-        willpower_delta=-5,
-        stamina_cost_multiplier=0.85,
-        starting_equipment={
-            "food_rations": 2,
-            "gas_canisters": 2,
-            "oxygen_tanks": 3,
-            "rope_sections": 4,
-        },
-        special_ability=RoleSpecialAbility.SHERPA_FALL_RESISTANCE,
-        ability_params={"fall_chance_multiplier": 0.7},
-        description="Guía de montaña experimentado. Más eficiente físicamente, pero con menor fuerza de voluntad.",
-    ),
-    "clasico": RoleDefinition(
-        id="clasico",
-        display_name="Alpinista Clásico",
-        difficulty="Hard",
-        hp_delta=5,
-        stamina_delta=5,
-        willpower_delta=5,
-        stamina_cost_multiplier=1.10,
-        starting_equipment={},
-        special_ability=RoleSpecialAbility.NONE,
-        ability_params={},
-        description="El purista. Buenos stats en todo, pero sin red de seguridad ni habilidad especial.",
-    ),
-    "investigador": RoleDefinition(
-        id="investigador",
-        display_name="Investigador",
-        difficulty="Medium",
-        hp_delta=-5,
-        stamina_delta=-5,
-        willpower_delta=15,
-        stamina_cost_multiplier=1.0,
-        starting_equipment={
-            "food_rations": 2,
-            "gas_canisters": 2,
-            "oxygen_tanks": 4,
-            "rope_sections": 2,
-        },
-        special_ability=RoleSpecialAbility.INVESTIGATOR_FORECAST,
-        ability_params={"forecast_reliability_bonus": 0.25},
-        description="Científico de altura. Entiende el clima mejor que nadie. Leve penalización física.",
-    ),
-    "tecnico": RoleDefinition(
-        id="tecnico",
-        display_name="Escalador Técnico",
-        difficulty="Normal",
-        hp_delta=0,
-        stamina_delta=0,
-        willpower_delta=0,
-        stamina_cost_multiplier=0.95,
-        starting_equipment={
-            "food_rations": 2,
-            "gas_canisters": 3,
-            "oxygen_tanks": 3,
-            "rope_sections": 4,
-        },
-        special_ability=RoleSpecialAbility.TECNICO_ALTITUDE_DISCOUNT,
-        ability_params={"altitude_threshold": 7000, "stamina_discount": 0.90},
-        description="Especialista en terreno vertical. Equipado para lo técnico, más eficiente en altura.",
-    ),
-    "medico": RoleDefinition(
-        id="medico",
-        display_name="Médico de Expedición",
-        difficulty="Medium",
-        hp_delta=-5,
-        stamina_delta=-10,
-        willpower_delta=15,
-        stamina_cost_multiplier=1.0,
-        starting_equipment={
-            "food_rations": 4,
-            "gas_canisters": 2,
-            "oxygen_tanks": 4,
-            "rope_sections": 2,
-        },
-        special_ability=RoleSpecialAbility.MEDICO_FREE_HEAL,
-        ability_params={"free_heal_amount": 15, "hp_event_mitigation": 0.20},
-        description="Doctor de montaña. Sabe mantenerse vivo cuando el cuerpo falla.",
-    ),
-}
+
+def build_roles(cfg: balance.Balance | None = None) -> dict[str, RoleDefinition]:
+    cfg = cfg or balance.CURRENT
+    return {
+        role_id: RoleDefinition(
+            id=role_id,
+            display_name=r.display_name,
+            difficulty=r.difficulty,
+            hp_delta=r.hp_delta,
+            stamina_delta=r.stamina_delta,
+            willpower_delta=r.willpower_delta,
+            stamina_cost_multiplier=r.stamina_cost_multiplier,
+            starting_equipment=dict(r.starting_equipment),
+            special_ability=RoleSpecialAbility(r.special_ability),
+            ability_params=dict(r.ability_params),
+            description=r.description,
+        )
+        for role_id, r in cfg.roles.items()
+    }
+
+
+# Catálogo para la API (nombres, dificultad, descripción). El motor lee balance.CURRENT.
+ROLES: dict[str, RoleDefinition] = build_roles()

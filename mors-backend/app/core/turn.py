@@ -9,13 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from app import balance
 from app.core.events import roll_event
-from app.core.game_engine import process, role_modifiers
+from app.core.game_engine import is_night_turn, process, role_modifiers
 from app.core.markov_weather import compute_forecast_reliability, generate_forecast, next_weather
 from app.core.rng import new_seed, turn_rng
 from app.models.enums import ActionType, DeathCause, SessionStatus, WeatherState
 from app.models.game_state import GameState, TurnDeltas
-from app.models.roles_registry import ROLES
 
 # Qué causa de muerte asignar cuando un evento mata al jugador
 _EVENT_DEATH_CAUSE = {
@@ -58,11 +58,18 @@ def create_initial_state(
     if rng is None:
         rng = turn_rng(seed, "init")
 
+    B = balance.CURRENT
     state = GameState(session_id=session_id, role=role_id, seed=seed)
 
-    if role_id and role_id in ROLES:
-        role_def = ROLES[role_id]
-        p = state.player
+    st = B.start
+    p, c = state.player, state.consumables
+    p.hp, p.stamina, p.body_temp, p.willpower = st.hp, st.stamina, st.body_temp, st.willpower
+    p.altitude = p.max_altitude_reached = B.altitude.start
+    c.food_rations, c.gas_canisters = st.food_rations, st.gas_canisters
+    c.oxygen_tanks, c.rope_sections, c.oxygen_pct = st.oxygen_tanks, st.rope_sections, st.oxygen_pct
+
+    role_def = B.roles.get(role_id) if role_id else None
+    if role_def is not None:
         p.hp = max(0.0, min(100.0, p.hp + role_def.hp_delta))
         p.stamina = max(0.0, min(100.0, p.stamina + role_def.stamina_delta))
         p.willpower = max(0.0, min(100.0, p.willpower + role_def.willpower_delta))
@@ -97,7 +104,7 @@ def _apply_event(state: GameState, deltas: TurnDeltas, event: dict, hp_mitigatio
     if event.get("stamina_delta"):
         p.stamina = max(0.0, min(100.0, p.stamina + event["stamina_delta"]))
     if event.get("temp_delta"):
-        p.body_temp = max(0.0, min(38.0, p.body_temp + event["temp_delta"]))
+        p.body_temp = max(0.0, min(balance.CURRENT.body_temp.max, p.body_temp + event["temp_delta"]))
     if event.get("willpower_delta"):
         p.willpower = max(0.0, min(100.0, p.willpower + event["willpower_delta"]))
     if event.get("oxygen_delta"):
@@ -133,7 +140,7 @@ def resolve_turn(state: GameState, action: ActionType, rng=None) -> TurnOutcome:
     if _status(new_state) == "ALIVE":
         current = WeatherState(new_state.weather)
         next_w = next_weather(current, rng)
-        reliability = compute_forecast_reliability(new_state.player.altitude, new_state.turn % 24 >= 12, current)
+        reliability = compute_forecast_reliability(new_state.player.altitude, is_night_turn(new_state.turn), current)
         if mods.forecast_reliability_bonus:
             reliability = min(1.0, reliability + mods.forecast_reliability_bonus)
         new_state.weather_forecast = generate_forecast(next_w, reliability, rng)

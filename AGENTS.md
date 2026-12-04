@@ -43,7 +43,12 @@ PYTHONPATH=mors-backend .venv/bin/python -m pytest mors-backend/tests/parity -q 
 PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/run_benchmarks.py     # benchmarks
 ```
 
-> ⚠️ Si cambiás una regla del motor en Python, replicala en `mors-core/src/` o los tests de paridad fallan. La API sigue usando el motor Python (ver `mors-core/README.md`).
+```bash
+# Laboratorio de balance: compara una variante contra el balance actual (millones de partidas en segundos)
+PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/balance_lab.py --set stamina.base_cost=13 --set events.weights.death_zone.PULMONARY_EDEMA=0.3
+```
+
+> ⚠️ **Números → `mors-backend/app/balance.toml`** (lo leen Python y Rust; Rust lo incluye al compilar, así que recompilá con `maturin develop --release`). **Lógica nueva → en ambos motores** (`app/core/` y `mors-core/src/`), o los tests de paridad fallan. La API sigue usando el motor Python.
 
 ---
 
@@ -56,6 +61,7 @@ PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/run_benchmarks.py   
 - **Engine puro:** `app/core/game_engine.py` — `process(state, action, rng)`: acción + efectos pasivos. `role_modifiers(role_id)` es el único lugar que traduce habilidades de rol a números.
 - **Weather:** `app/core/markov_weather.py` — cadena de Markov con forecast ruidoso
 - **Eventos:** `app/core/events.py` (`app/services/event_service.py` solo re-exporta)
+- **Balance:** `app/balance.toml` — **todos los números del juego** (costos, probabilidades, clima, eventos, roles, estado inicial). `app/balance.py` lo valida (clave mal escrita = error al arrancar) y expone `balance.CURRENT`. El motor lo lee en cada llamada; `balance.use_balance(cfg)` lo cambia temporalmente (tests/laboratorio). `MORS_BALANCE_FILE` usa otro archivo.
 - **Azar:** `app/core/rng.py` — cada partida tiene `seed` y cada acción usa `turn_rng(seed, rng_step)`. Misma semilla + mismas acciones = misma partida. `POST /game/new` acepta `seed` opcional; la semilla nunca se serializa al cliente.
 - **Models:** `app/models/game_state.py`, `app/models/enums.py`
 - **Schemas:** `app/schemas/game.py`
@@ -79,6 +85,8 @@ El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para ani
 
 ## Reglas de Negocio Críticas
 
+> Valores por defecto; la fuente es `app/balance.toml`.
+
 - **Altitud inicial:** 5200m. **Cima:** 8611m. **Zona de la Muerte:** ≥8000m
 - **Stamina cost:** `12 × (1 + (alt/8000)²) × weather_mod × oxygen_mod × willpower_mod × rol`
 - **Weather modifiers:** CLEAR=1.0, CLOUDY=1.2, WIND=1.5, STORM=2.0, WHITEOUT=3.0
@@ -95,6 +103,7 @@ El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para ani
 ## Convenciones
 
 - **TypeScript frontend:** `noUncheckedIndexedAccess: true` en tsconfig — accesos a array/obj pueden ser `undefined`, verificar
+- **Números en el motor:** nunca escribir un número de balance en `app/core` ni en `mors-core/src`; agregarlo a `balance.toml` (+ `app/balance.py` y `mors-core/src/balance.rs`) y leerlo de `balance.CURRENT` / `cfg`.
 - **Azar en el motor:** nunca llamar `random.*` directo en `app/core`; usar el `rng` que se recibe por parámetro (default = módulo `random`, para que los tests con `patch("random.random")` sigan funcionando).
 - **Python datetime:** usar `datetime.now(timezone.utc)` — NO `datetime.utcnow()` (deprecated)
 - **Session management:** session_id en `localStorage` bajo key `mors_session_id`
