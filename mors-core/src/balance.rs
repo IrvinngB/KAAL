@@ -93,6 +93,13 @@ pub struct BodyTempCfg {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct HypoxiaCfg {
+    pub hp_per_turn_high: f64,
+    pub hp_per_turn_death_zone: f64,
+    pub oxygen_factor: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct PassiveCfg {
     pub exhaustion_hp: f64,
     pub collapse_hp: f64,
@@ -132,6 +139,7 @@ pub struct CampCfg {
     pub recovery_night_mult: f64,
     pub willpower_with_food: f64,
     pub willpower_without_food: f64,
+    pub recovery_without_food_mult: f64,
     pub temp_base: f64,
     pub temp_gas_bonus: f64,
     pub temp_bad_weather_penalty: f64,
@@ -243,6 +251,7 @@ pub struct RawBalance {
     oxygen: OxygenCfg,
     willpower: WillpowerCfg,
     body_temp: BodyTempCfg,
+    hypoxia: HypoxiaCfg,
     passive: PassiveCfg,
     actions: ActionsCfg,
     weather: RawWeather,
@@ -315,6 +324,7 @@ pub struct Balance {
     pub oxygen: OxygenCfg,
     pub willpower: WillpowerCfg,
     pub body_temp: BodyTempCfg,
+    pub hypoxia: HypoxiaCfg,
     pub passive: PassiveCfg,
     pub actions: ActionsCfg,
     /// Indexado por `WeatherState as usize`
@@ -432,6 +442,7 @@ impl Balance {
             oxygen: raw.oxygen,
             willpower: raw.willpower,
             body_temp: raw.body_temp,
+            hypoxia: raw.hypoxia,
             passive: raw.passive,
             actions: raw.actions,
             weather_modifiers,

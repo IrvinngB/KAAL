@@ -296,6 +296,7 @@ fn process_action(
                     d.willpower_delta = c.willpower_with_food;
                 } else {
                     d.willpower_delta = c.willpower_without_food;
+                    d.stamina_delta *= c.recovery_without_food_mult;
                 }
                 if has_gas {
                     s.consumables.gas_canisters -= 1;
@@ -422,6 +423,22 @@ fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool, cfg: &Balance) {
 
     s.player.body_temp = clamp(s.player.body_temp, 0.0, cfg.body_temp.max);
     s.player.willpower = clamp(s.player.willpower, 0.0, 100.0);
+
+    // Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
+    if s.player.altitude >= cfg.altitude.high {
+        let h = &cfg.hypoxia;
+        let mut loss = if s.player.altitude >= cfg.altitude.death_zone { h.hp_per_turn_death_zone } else { h.hp_per_turn_high };
+        if oxygen_flowing {
+            loss *= h.oxygen_factor;
+        }
+        if loss > 0.0 {
+            s.player.hp = f64::max(0.0, s.player.hp - loss);
+            d.hp_delta -= loss;
+            if s.player.hp <= 0.0 && s.death_cause.is_none() {
+                s.death_cause = Some(DeathCause::Edema);
+            }
+        }
+    }
 
     apply_passive_damage(s, d, cfg);
 
