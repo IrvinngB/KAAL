@@ -282,7 +282,9 @@ class TestGameFlow:
         session_id = new["session_id"]
 
         reliabilities = set()
-        for _ in range(10):
+        # 14 turnos cruzan a la noche (turno % 24 >= 12), que siempre baja la
+        # confiabilidad. Con 10 turnos de día el test dependía de que cayera tormenta.
+        for _ in range(14):
             client.post("/game/turn", json={
                 "session_id": session_id,
                 "action": "REST"
@@ -330,7 +332,9 @@ class TestResourceManagement:
 
         from app.services.game_service import GameService
         svc = GameService()
-        svc._repo.get(session_id).consumables.oxygen_pct = 20.0
+        stored = svc._repo.get(session_id).consumables
+        stored.oxygen_pct = 20.0
+        stored.oxygen_tanks = 1  # el rol por defecto empieza sin tanques
 
         response = client.post("/game/turn", json={
             "session_id": session_id,

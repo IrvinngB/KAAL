@@ -5,6 +5,7 @@ from .markov_weather import (
     compute_forecast_reliability,
     TRANSITION_MATRIX,
 )
+from .turn import TurnOutcome, create_initial_state, resolve_turn
 
 __all__ = [
     "game_engine_process",
@@ -12,4 +13,7 @@ __all__ = [
     "generate_forecast",
     "compute_forecast_reliability",
     "TRANSITION_MATRIX",
+    "TurnOutcome",
+    "create_initial_state",
+    "resolve_turn",
 ]

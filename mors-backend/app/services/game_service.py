@@ -1,12 +1,9 @@
 from datetime import datetime, timezone
 
-from app.core import game_engine_process, next_weather, generate_forecast, compute_forecast_reliability
-from app.models.enums import ActionType, SessionStatus, WeatherState
-from app.models.game_state import GameState, TurnDeltas, TurnResult
-from app.models.roles import RoleSpecialAbility
-from app.models.roles_registry import ROLES
+from app.core.turn import resolve_turn
+from app.models.enums import ActionType
+from app.models.game_state import GameState, TurnResult
 from app.repositories.memory_repo import MemorySessionRepository
-from app.services.event_service import roll_event
 from app.services.narrative_service import generate_narrative, generate_epitaph, generate_summit_narrative
 from app.services.session_service import SessionService
 
@@ -21,24 +18,8 @@ class GameService:
         self._repo = MemorySessionRepository.get_instance()
         self._session_service = SessionService()
 
-    def new_game(self, role_id: str = "") -> tuple[GameState, str]:
-        state = self._session_service.create_session(role_id=role_id)
-
-        initial_weather = WeatherState.CLEAR
-        # Apply forecast reliability bonus for Investigador
-        forecast_bonus = 0.0
-        if role_id and role_id in ROLES:
-            role_def = ROLES[role_id]
-            if role_def.special_ability == RoleSpecialAbility.INVESTIGATOR_FORECAST:
-                forecast_bonus = role_def.ability_params.get("forecast_reliability_bonus", 0.0)
-
-        base_reliability = 1.0
-        forecast_reliability = min(1.0, base_reliability + forecast_bonus)
-        forecast = generate_forecast(initial_weather, forecast_reliability)
-        state.weather = initial_weather
-        state.weather_forecast = forecast
-        state.forecast_reliability = forecast_reliability
-        self._repo.save(state)
+    def new_game(self, role_id: str = "", seed: int | None = None) -> tuple[GameState, str]:
+        state = self._session_service.create_session(role_id=role_id, seed=seed)
 
         intro_narrative = generate_narrative(
             action="intro",
@@ -53,15 +34,6 @@ class GameService:
         self._repo.save(state)
 
         return state, intro_narrative
-
-    def _get_hp_mitigation(self, state: GameState) -> float:
-        """Get HP event mitigation factor from role. Returns 0.0 (no mitigation) by default."""
-        if not state.role or state.role not in ROLES:
-            return 0.0
-        role_def = ROLES[state.role]
-        if role_def.special_ability == RoleSpecialAbility.MEDICO_FREE_HEAL:
-            return role_def.ability_params.get("hp_event_mitigation", 0.0)
-        return 0.0
 
     def process_turn(self, session_id: str, action_str: str) -> TurnResult:
         if self._repo.is_expired(session_id):
@@ -79,80 +51,9 @@ class GameService:
 
         prev_event_type = state.last_event_type
 
-        new_state, deltas, warnings = game_engine_process(state, action)
-
-        # Advance weather only if still alive
-        if new_state.status.value == "ALIVE":
-            next_w = next_weather(WeatherState(new_state.weather))
-            reliability = compute_forecast_reliability(
-                new_state.player.altitude,
-                new_state.turn % 24 >= 12,
-                WeatherState(new_state.weather),
-            )
-            # Apply forecast reliability bonus (Investigador)
-            if new_state.role and new_state.role in ROLES:
-                role_def = ROLES[new_state.role]
-                if role_def.special_ability == RoleSpecialAbility.INVESTIGATOR_FORECAST:
-                    bonus = role_def.ability_params.get("forecast_reliability_bonus", 0.0)
-                    reliability = min(1.0, reliability + bonus)
-
-            forecast = generate_forecast(next_w, reliability)
-            new_state.weather_forecast = forecast
-            new_state.forecast_reliability = reliability
-            new_state.weather = next_w
-
-        # Roll contextual event — pass last_action for context-aware filtering
-        event = roll_event(new_state, last_action=action_str)
-        if event:
-            # Apply HP event mitigation (Medico)
-            hp_mitigation = self._get_hp_mitigation(new_state)
-            raw_hp_delta = event.get("hp_delta", 0)
-            if raw_hp_delta and hp_mitigation > 0:
-                # Reduce damage: damage × (1 - mitigation)
-                mitigated_hp = raw_hp_delta * (1 - hp_mitigation)
-                event["hp_delta"] = mitigated_hp
-
-            ev_deltas = {
-                "hp_delta": event.get("hp_delta", 0),
-                "stamina_delta": event.get("stamina_delta", 0),
-                "temp_delta": event.get("temp_delta", 0),
-                "willpower_delta": event.get("willpower_delta", 0),
-                "oxygen_delta": event.get("oxygen_delta", 0),
-            }
-            for k, v in ev_deltas.items():
-                if v:
-                    setattr(deltas, k, getattr(deltas, k) + v)
-
-            if event.get("hp_delta"):
-                new_state.player.hp = max(0.0, min(100.0, new_state.player.hp + event["hp_delta"]))
-            if event.get("stamina_delta"):
-                new_state.player.stamina = max(0.0, min(100.0, new_state.player.stamina + event["stamina_delta"]))
-            if event.get("temp_delta"):
-                new_state.player.body_temp = max(0.0, min(38.0, new_state.player.body_temp + event["temp_delta"]))
-            if event.get("willpower_delta"):
-                new_state.player.willpower = max(0.0, min(100.0, new_state.player.willpower + event["willpower_delta"]))
-            if event.get("oxygen_delta"):
-                new_state.consumables.oxygen_pct = max(0.0, min(100.0, new_state.consumables.oxygen_pct + event["oxygen_delta"]))
-            if event.get("rope_delta"):
-                new_state.consumables.rope_sections = max(0, new_state.consumables.rope_sections + event["rope_delta"])
-
-            if new_state.player.hp <= 0 and new_state.death_cause is None:
-                new_state.status = SessionStatus.DEAD if hasattr(new_state.status, 'DEAD') else new_state.status
-                event_type = event.get("event_type", "")
-                if event_type == "PULMONARY_EDEMA":
-                    new_state.death_cause = "DEAD_EDEMA"
-                elif event_type in ("TENT_COLLAPSE", "WIND_GUST"):
-                    new_state.death_cause = "DEAD_STORM"
-                else:
-                    new_state.death_cause = "DEAD_EXHAUSTION"
-
-            new_state.last_event_type = event.get("event_type")
-        else:
-            new_state.last_event_type = None
-
-        # Final death check
-        if new_state.player.hp <= 0 and new_state.status.value == "ALIVE":
-            new_state.status = new_state.status.__class__("DEAD")
+        # Toda la mecánica (acción, clima, evento) vive en app.core
+        outcome = resolve_turn(state, action)
+        new_state, deltas, event, warnings = outcome.new_state, outcome.deltas, outcome.event, outcome.warnings
 
         is_terminal = new_state.status.value in ("DEAD", "SUMMIT", "ABANDONED")
 

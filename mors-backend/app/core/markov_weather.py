@@ -1,3 +1,5 @@
+import random
+
 from app.models.enums import WeatherState
 
 
@@ -40,25 +42,21 @@ TRANSITION_MATRIX = {
 }
 
 
-def next_weather(current: WeatherState) -> WeatherState:
-    import random
-
+def next_weather(current: WeatherState, rng=random) -> WeatherState:
     trans = TRANSITION_MATRIX[current]
     states = list(trans.keys())
     probs = list(trans.values())
-    return random.choices(states, weights=probs, k=1)[0]
+    return rng.choices(states, weights=probs, k=1)[0]
 
 
 def generate_forecast(
-    real_next: WeatherState, reliability: float = 1.0
+    real_next: WeatherState, reliability: float = 1.0, rng=random
 ) -> WeatherState:
-    import random
-
-    if random.random() < reliability:
+    if rng.random() < reliability:
         return real_next
 
     others = [s for s in WeatherState if s != real_next]
-    return random.choice(others)
+    return rng.choice(others)
 
 
 def compute_forecast_reliability(

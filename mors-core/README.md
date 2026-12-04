@@ -43,7 +43,7 @@ mors_core.process_turn(state_dict, "CAMP", seed=123)   # un turno (para la API)
 
 ## Cómo se garantiza la paridad
 
-Python y Rust usan el mismo PRNG (SplitMix64). En los tests, `random.random/uniform/choice/choices` se reemplazan por esa implementación, y en Rust se respetan el orden de las operaciones de punto flotante, el `bisect` de `random.choices` y la suma compensada (Neumaier) que usa `sum()` desde Python 3.12. Resultado: **4.000 partidas (5 roles × 2 bots × 400 semillas) idénticas** y **todos los turnos de 200 partidas idénticos** pasando por el adaptador Pydantic.
+Python y Rust usan el mismo PRNG (SplitMix64). En los tests, el motor Python recibe esa implementación como `rng` (el motor acepta cualquier objeto con la interfaz de `random`), y en Rust se respetan el orden de las operaciones de punto flotante, el `bisect` de `random.choices` y la suma compensada (Neumaier) que usa `sum()` desde Python 3.12. Resultado: **4.000 partidas (5 roles × 2 bots × 400 semillas) idénticas** y **todos los turnos de 200 partidas idénticos** pasando por el adaptador Pydantic.
 
 ## Resultados
 
@@ -86,11 +86,13 @@ Tasa de cima con 1M de partidas por combinación. Ojo: son bots, no jugadores re
 
 | Rol | Dificultad declarada | Bot `balanced` | Bot `rush` | Causa de muerte principal (balanced) |
 |---|---|---:|---:|---|
-| medico | Medium | **81,7 %** | 0,7 % | Edema 10,9 % |
-| sherpa | Easy | 61,9 % | 7,1 % | Edema 24,5 % |
-| investigador | Medium | 58,4 % | 0,7 % | Edema 26,4 % |
-| tecnico | Normal | 57,1 % | 1,0 % | Edema 27,5 % |
-| clasico | Hard | 40,6 % | 1,0 % | Edema 34,3 % |
+| medico | Medium | **81,9 %** | 0,7 % | Edema 10,8 % |
+| sherpa | Easy | 62,3 % | 7,3 % | Edema 24,3 % |
+| investigador | Medium | 58,7 % | 0,7 % | Edema 26,3 % |
+| tecnico | Normal | 57,4 % | 1,1 % | Edema 27,3 % |
+| clasico | Hard | 41,2 % | 1,0 % | Edema 34,0 % |
+
+_Actualizado tras los arreglos de `TOGGLE_OXYGEN` y `death_cause`._
 
 - **El Médico es el rol más fácil, no el Sherpa.** La mitigación del 20 % más la curación gratis le reduce a la mitad las muertes por edema.
 - **El edema pulmonar decide la partida**: pesa 0,4 en la zona de la muerte y la probabilidad de evento sube 5 % por turno sobre 8000 m.
@@ -100,6 +102,10 @@ Tasa de cima con 1M de partidas por combinación. Ojo: son bots, no jugadores re
 
 1. **Bug arreglado**: `generate_narrative` lanzaba `UnboundLocalError` (`willpower_tier`) en cualquier turno con willpower < 50 que tuviera narrativa previa, y el endpoint devolvía 500. Incluye una prueba de regresión.
 2. **Rendimiento arreglado**: `model_copy(deep=True)` recorría el `narrative_log` entero en cada turno, así que costaba más mientras más larga la partida (22 µs → 47 µs con 150 entradas). Se cambió por una copia dirigida equivalente (~5 µs, constante).
-3. **Para revisar (diseño)**: `TOGGLE_OXYGEN` no gasta turno, pero igual avanza el clima, tira un evento y suma `turns_above_8000`.
-4. **Latente**: acampar en tormenta sin gas marca `death_cause = DEAD_STORM` aunque el jugador sobreviva. Si después muere por otra causa, el epitafio diría "tormenta". Los bots nunca lo activaron.
-5. **Tests que ya fallaban antes**: `test_oxygen_recovery` usa el rol por defecto, que no tiene tanques (la API responde 400), y `test_forecast_reliability_varies` es aleatorio.
+3. ~~`TOGGLE_OXYGEN` no gasta turno, pero igual avanza el clima, tira un evento y suma `turns_above_8000`.~~ **Arreglado:** ahora es una acción libre de verdad.
+4. ~~Acampar en tormenta sin gas marca `DEAD_STORM` aunque el jugador sobreviva.~~ **Arreglado:** `death_cause` solo existe si el jugador está muerto.
+5. ~~Tests que ya fallaban~~ **Arreglados:** `test_oxygen_recovery` ahora da tanques al jugador y `test_forecast_reliability_varies` cruza a la noche (antes dependía del azar).
+
+## Paridad tras la unificación del motor
+
+El simulador de Python (`bench/sim_py.py`) ya no replica nada: llama directamente a `app.core.turn.resolve_turn` con un `rng` inyectado. La prueba de paridad compara, por lo tanto, **el código que corre en la API** contra Rust.

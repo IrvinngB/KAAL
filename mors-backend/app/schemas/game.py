@@ -1,13 +1,16 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.game_state import GameState, TurnDeltas, RandomEvent
 
 
 class NewGameRequest(BaseModel):
     role: str = ""
+    # Opcional: misma semilla + mismas acciones = misma partida (retos diarios,
+    # reproducir bugs). Si no se envía, el servidor genera una al azar.
+    seed: Optional[int] = Field(default=None, ge=0, lt=2**63)
 
 
 class NewGameResponse(BaseModel):

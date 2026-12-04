@@ -230,10 +230,14 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
     use ActionType::*;
     let mut d = TurnDeltas::default();
 
-    if action != ToggleOxygen {
-        s.turn += 1;
+    // TOGGLE_OXYGEN es libre: solo gira la válvula (sin turno, sin zona de la muerte).
+    if action == ToggleOxygen {
+        s.consumables.oxygen_valve_open = !s.consumables.oxygen_valve_open;
+        return d;
     }
-    if action != AdvanceAggressive && action != ToggleOxygen {
+
+    s.turn += 1;
+    if action != AdvanceAggressive {
         s.player.consecutive_aggressive_actions = 0;
     }
 
@@ -317,9 +321,7 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
                 d.temp_delta = camp_temp_recovery(has_gas, weather);
             }
         }
-        ToggleOxygen => {
-            s.consumables.oxygen_valve_open = !s.consumables.oxygen_valve_open;
-        }
+        ToggleOxygen => unreachable!("se resuelve antes del match"),
         UseOxygen => {
             if s.consumables.oxygen_tanks > 0 {
                 s.consumables.oxygen_tanks -= 1;
@@ -464,6 +466,9 @@ pub fn process(
     }
     if s.player.hp <= 0.0 {
         s.status = SessionStatus::Dead;
+    } else {
+        // Invariante: death_cause solo existe si el jugador murió.
+        s.death_cause = None;
     }
     Ok((d, warnings))
 }

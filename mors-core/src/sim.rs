@@ -56,6 +56,11 @@ pub struct TurnOutcome {
 pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64) -> Result<TurnOutcome, EngineError> {
     let (mut d, warnings) = engine::process(s, action, rng)?;
 
+    // TOGGLE_OXYGEN es libre: sin clima ni evento.
+    if action == A::ToggleOxygen {
+        return Ok(TurnOutcome { deltas: d, event: None, warnings });
+    }
+
     if s.status == SessionStatus::Alive {
         let next_w = next_weather(s.weather, rng);
         let mut reliability = compute_forecast_reliability(s.player.altitude, s.turn % 24 >= 12, s.weather);

@@ -34,6 +34,8 @@ def rust_play_turn(state: GameState, action: str, seed: int | None = None) -> tu
         session_id=state.session_id,
         narrative_log=state.narrative_log,
         created_at=state.created_at,
+        seed=state.seed,
+        rng_step=state.rng_step + 1,
         **out["state"],
     )
     return new_state, out
