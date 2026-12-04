@@ -20,6 +20,7 @@ def _get_game_service() -> GameService:
 async def new_game(request: NewGameRequest | None = None):
     service = _get_game_service()
     role_id = request.role if request else ""
+    seed = request.seed if request else None
 
     # Validate role if provided
     if role_id and role_id not in ROLES:
@@ -28,7 +29,7 @@ async def new_game(request: NewGameRequest | None = None):
             detail=f"Unknown role: {role_id}",
         )
 
-    state, narrative = service.new_game(role_id=role_id)
+    state, narrative = service.new_game(role_id=role_id, seed=seed)
 
     role_display_name = ""
     role_difficulty = ""

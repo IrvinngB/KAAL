@@ -12,7 +12,6 @@ from app.models.enums import (
 from app.models.game_state import Consumables, GameState, PlayerStats, TurnDeltas
 from app.models.roles import RoleSpecialAbility
 from app.models.roles_registry import ROLES
-from app.models.roles import RoleSpecialAbility
 
 
 def _validate_action(state: GameState, action: ActionType) -> None:
@@ -66,12 +65,17 @@ DESCENT_ALTITUDE = 200.0
 
 @dataclass
 class RoleModifiers:
-    """Data-driven role modifiers passed to the engine. All defaults = classic behavior."""
+    """Único lugar donde se traducen las habilidades de un rol a números del motor.
+
+    Todos los defaults = comportamiento clásico (sin habilidad).
+    """
     stamina_cost_multiplier: float = 1.0
     fall_chance_multiplier: float = 1.0
     altitude_threshold: int = 0
     altitude_stamina_discount: float = 1.0
     free_heal_amount: int = 0
+    forecast_reliability_bonus: float = 0.0
+    hp_event_mitigation: float = 0.0
 
 
 def _oxygen_mod(oxygen_pct: float, altitude: float, valve_open: bool = False) -> float:
@@ -197,6 +201,7 @@ def _process_action(
     action: ActionType,
     is_night: bool,
     role_mod: RoleModifiers | None = None,
+    rng=random,
 ) -> tuple[GameState, TurnDeltas]:
     if role_mod is None:
         role_mod = RoleModifiers()
@@ -211,11 +216,16 @@ def _process_action(
         "narrative_log": list(state.narrative_log),
     })
     deltas = TurnDeltas()
-    
-    if action != ActionType.TOGGLE_OXYGEN:
-        new_state.turn += 1
 
-    if action != ActionType.ADVANCE_AGGRESSIVE and action != ActionType.TOGGLE_OXYGEN:
+    # TOGGLE_OXYGEN es una acción libre: solo gira la válvula. No pasa el turno,
+    # no cuenta como turno en la zona de la muerte, ni avanza clima ni eventos.
+    if action == ActionType.TOGGLE_OXYGEN:
+        new_state.consumables.oxygen_valve_open = not new_state.consumables.oxygen_valve_open
+        return new_state, deltas
+
+    new_state.turn += 1
+
+    if action != ActionType.ADVANCE_AGGRESSIVE:
         new_state.player.consecutive_aggressive_actions = 0
 
     weather = WeatherState(state.weather) if isinstance(state.weather, str) else state.weather
@@ -267,9 +277,9 @@ def _process_action(
                 fall_chance *= (1 - min(0.3, new_state.route_secured * 0.1))
                 # Apply Sherpa fall resistance multiplier
                 fall_chance *= role_mod.fall_chance_multiplier
-                if random.random() < fall_chance:
+                if rng.random() < fall_chance:
                     # Fall causes damage but does NOT directly kill — let passive damage handle death
-                    fall_damage = 20.0 + random.uniform(0, 15.0)
+                    fall_damage = 20.0 + rng.uniform(0, 15.0)
                     deltas.hp_delta = -fall_damage
 
         case ActionType.SECURE_ROUTE:
@@ -308,10 +318,6 @@ def _process_action(
 
                 # Temperature recovery: gas provides meaningful heating
                 deltas.temp_delta = _camp_temp_recovery(has_gas_for_camp, weather)
-
-        case ActionType.TOGGLE_OXYGEN:
-            new_state.consumables.oxygen_valve_open = not new_state.consumables.oxygen_valve_open
-
 
         case ActionType.USE_OXYGEN:
             if new_state.consumables.oxygen_tanks > 0:
@@ -466,30 +472,41 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
         state.route_secured = max(0, state.route_secured - 1)
 
 
-def _build_role_modifiers(state: GameState) -> RoleModifiers:
-    """Build RoleModifiers from GameState role field. Data-driven, no hardcoded if/else."""
-    if not state.role or state.role not in ROLES:
+def role_modifiers(role_id: str) -> RoleModifiers:
+    """RoleModifiers para un rol. Agregar un rol nuevo solo requiere tocar aquí."""
+    if not role_id or role_id not in ROLES:
         return RoleModifiers()
 
-    role_def = ROLES[state.role]
-    mod = RoleModifiers(
-        stamina_cost_multiplier=role_def.stamina_cost_multiplier,
-    )
+    role_def = ROLES[role_id]
+    params = role_def.ability_params
+    mod = RoleModifiers(stamina_cost_multiplier=role_def.stamina_cost_multiplier)
 
-    if role_def.special_ability == RoleSpecialAbility.SHERPA_FALL_RESISTANCE:
-        mod.fall_chance_multiplier = role_def.ability_params.get("fall_chance_multiplier", 1.0)
-    elif role_def.special_ability == RoleSpecialAbility.TECNICO_ALTITUDE_DISCOUNT:
-        mod.altitude_threshold = role_def.ability_params.get("altitude_threshold", 0)
-        mod.altitude_stamina_discount = role_def.ability_params.get("stamina_discount", 1.0)
-    elif role_def.special_ability == RoleSpecialAbility.MEDICO_FREE_HEAL:
-        mod.free_heal_amount = role_def.ability_params.get("free_heal_amount", 0)
+    match role_def.special_ability:
+        case RoleSpecialAbility.SHERPA_FALL_RESISTANCE:
+            mod.fall_chance_multiplier = params.get("fall_chance_multiplier", 1.0)
+        case RoleSpecialAbility.TECNICO_ALTITUDE_DISCOUNT:
+            mod.altitude_threshold = params.get("altitude_threshold", 0)
+            mod.altitude_stamina_discount = params.get("stamina_discount", 1.0)
+        case RoleSpecialAbility.MEDICO_FREE_HEAL:
+            mod.free_heal_amount = params.get("free_heal_amount", 0)
+            mod.hp_event_mitigation = params.get("hp_event_mitigation", 0.0)
+        case RoleSpecialAbility.INVESTIGATOR_FORECAST:
+            mod.forecast_reliability_bonus = params.get("forecast_reliability_bonus", 0.0)
 
     return mod
 
 
-def process(state: GameState, action: ActionType) -> tuple[GameState, TurnDeltas, list[str]]:
+def _build_role_modifiers(state: GameState) -> RoleModifiers:
+    """Compatibilidad: RoleModifiers a partir del rol del estado."""
+    return role_modifiers(state.role)
+
+
+def process(state: GameState, action: ActionType, rng=random) -> tuple[GameState, TurnDeltas, list[str]]:
     """Process a game turn. Returns (new_state, deltas, warnings).
-    
+
+    Solo resuelve la acción y los efectos pasivos. El turno completo (clima y
+    eventos) lo arma `app.core.turn.resolve_turn`.
+
     Raises ValueError if the action is impossible given current state.
     """
     _validate_action(state, action)
@@ -498,7 +515,7 @@ def process(state: GameState, action: ActionType) -> tuple[GameState, TurnDeltas
     is_night = state.turn % 24 >= 12
     role_mod = _build_role_modifiers(state)
 
-    new_state, deltas = _process_action(state, action, is_night, role_mod=role_mod)
+    new_state, deltas = _process_action(state, action, is_night, role_mod=role_mod, rng=rng)
 
     if action != ActionType.TOGGLE_OXYGEN:
         _tick(new_state, deltas, is_night)
@@ -507,6 +524,11 @@ def process(state: GameState, action: ActionType) -> tuple[GameState, TurnDeltas
     # Death check: always overrides summit/alive if HP reaches 0 from passive damage
     if new_state.player.hp <= 0:
         new_state.status = SessionStatus.DEAD
+    else:
+        # Invariante: death_cause solo existe si el jugador murió. Acampar en
+        # tormenta sin gas lo marcaba aunque sobreviviera, y el epitafio de una
+        # muerte posterior por otra causa decía "tormenta".
+        new_state.death_cause = None
 
     new_state.updated_at = datetime.now(timezone.utc)
 

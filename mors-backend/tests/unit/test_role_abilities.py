@@ -1,7 +1,7 @@
 """Tests for all 5 role special abilities."""
 import pytest
 
-from app.core.game_engine import process, _build_role_modifiers
+from app.core.game_engine import process, _build_role_modifiers, role_modifiers
 from app.models.enums import ActionType, WeatherState, SessionStatus
 from app.models.game_state import GameState, PlayerStats, Consumables
 from app.models.roles import RoleSpecialAbility
@@ -160,15 +160,12 @@ class TestMedicoFreeHeal:
 
     def test_medico_hp_mitigation(self):
         """Medico reduces incoming HP event damage by 20%."""
-        service = GameService()
-        mitigation = service._get_hp_mitigation(make_state(role="medico"))
-        assert mitigation == 0.20
+        assert role_modifiers("medico").hp_event_mitigation == 0.20
 
     def test_medico_no_mitigation_for_non_medico(self):
         """Non-medico roles should have no HP mitigation."""
-        service = GameService()
         for role_id in ["sherpa", "clasico", "investigador", "tecnico", ""]:
-            mitigation = service._get_hp_mitigation(make_state(role=role_id))
+            mitigation = role_modifiers(role_id).hp_event_mitigation
             assert mitigation == 0.0, f"Expected 0.0 for {role_id}, got {mitigation}"
 
 

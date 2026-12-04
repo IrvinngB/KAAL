@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+import secrets
+
 from .enums import ActionType, DeathCause, EventType, SessionStatus, WeatherState
 
 
@@ -51,6 +53,12 @@ class GameState(BaseModel):
     free_heal_used: bool = Field(default=False)
     last_action: Optional[ActionType] = None
     last_event_type: Optional[str] = None
+    # Semilla de la partida. Se excluye de la serialización para que el cliente
+    # no pueda predecir eventos (el repo es público y el motor es determinista).
+    # Ojo: si algún día se persiste con model_dump(), incluirla explícitamente.
+    seed: int = Field(default_factory=lambda: secrets.randbits(63), exclude=True)
+    # Número de acciones resueltas; junto con `seed` define el azar de cada turno.
+    rng_step: int = 0
 
     model_config = {"use_enum_values": True}
 
