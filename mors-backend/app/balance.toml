@@ -83,6 +83,15 @@ drop_max = 4.0
 hypothermia_threshold = 35.0
 hypothermia_hp_per_degree = 2.0
 
+# --- Hipoxia (presión de tiempo en altura) ---------------------------------
+# Cada turno a partir de altitude.high se pierde HP (el HP no se regenera).
+# Con oxígeno fluyendo, la pérdida se multiplica por oxygen_factor.
+# Si mata, la causa es DEAD_EDEMA (edema de altura).
+[hypoxia]
+hp_per_turn_high = 3.0
+hp_per_turn_death_zone = 6.0
+oxygen_factor = 0.5
+
 # --- Daño pasivo ---------------------------------------------------------------
 [passive]
 exhaustion_hp = 5.0          # stamina en 0
@@ -124,6 +133,7 @@ recovery_bad_weather = 15.0
 recovery_night_mult = 0.85
 willpower_with_food = 8.0
 willpower_without_food = 2.0
+recovery_without_food_mult = 0.5   # stamina recuperada al acampar sin comida (× recovery)
 temp_base = 3.0
 temp_gas_bonus = 2.0
 temp_bad_weather_penalty = 1.0
@@ -185,9 +195,9 @@ frostbite_temp_threshold = 35.5
 
 # Pesos dentro de la zona de la muerte
 [events.weights.death_zone]
-HALLUCINATION = 0.3
-PULMONARY_EDEMA = 0.4
-FROSTBITE = 0.3
+HALLUCINATION = 0.35
+PULMONARY_EDEMA = 0.30       # antes 0.4: la muerte dependía demasiado de esta tirada
+FROSTBITE = 0.35
 
 # Pesos fuera de la zona de la muerte (cada uno solo entra si se cumple su condición)
 [events.weights.normal]
@@ -236,14 +246,18 @@ stamina_delta = 20
 willpower_delta = 10
 
 # --- Roles ---------------------------------------------------------------------
+# Calibrados (dic 2026) para que un jugador competente llegue a la cima:
+#   Easy 60 % · Normal 45 % · Medium 35 % · Hard 20 %
+# Palancas: oxygen_tanks (ajuste grueso) y stamina_cost_multiplier (fino).
+# Ver mors-core/README.md → "Calibración" y bench/calibrate.py.
 [roles.sherpa]
 display_name = "Sherpa"
 difficulty = "Easy"
 hp_delta = 5
 stamina_delta = 15
 willpower_delta = -5
-stamina_cost_multiplier = 0.85
-starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 3, rope_sections = 4 }
+stamina_cost_multiplier = 0.82
+starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 2, rope_sections = 4 }
 special_ability = "sherpa_fall_resistance"
 ability_params = { fall_chance_multiplier = 0.7 }
 description = "Guía de montaña experimentado. Más eficiente físicamente, pero con menor fuerza de voluntad."
@@ -254,7 +268,7 @@ difficulty = "Hard"
 hp_delta = 5
 stamina_delta = 5
 willpower_delta = 5
-stamina_cost_multiplier = 1.10
+stamina_cost_multiplier = 1.13
 starting_equipment = {}
 special_ability = "none"
 ability_params = {}
@@ -266,8 +280,8 @@ difficulty = "Medium"
 hp_delta = -5
 stamina_delta = -5
 willpower_delta = 15
-stamina_cost_multiplier = 1.0
-starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 4, rope_sections = 2 }
+stamina_cost_multiplier = 0.99
+starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 1, rope_sections = 2 }
 special_ability = "investigator_forecast"
 ability_params = { forecast_reliability_bonus = 0.25 }
 description = "Científico de altura. Entiende el clima mejor que nadie. Leve penalización física."
@@ -278,8 +292,8 @@ difficulty = "Normal"
 hp_delta = 0
 stamina_delta = 0
 willpower_delta = 0
-stamina_cost_multiplier = 0.95
-starting_equipment = { food_rations = 2, gas_canisters = 3, oxygen_tanks = 3, rope_sections = 4 }
+stamina_cost_multiplier = 0.91
+starting_equipment = { food_rations = 2, gas_canisters = 3, oxygen_tanks = 1, rope_sections = 4 }
 special_ability = "tecnico_altitude_discount"
 ability_params = { altitude_threshold = 7000, stamina_discount = 0.90 }
 description = "Especialista en terreno vertical. Equipado para lo técnico, más eficiente en altura."
@@ -290,8 +304,8 @@ difficulty = "Medium"
 hp_delta = -5
 stamina_delta = -10
 willpower_delta = 15
-stamina_cost_multiplier = 1.0
-starting_equipment = { food_rations = 4, gas_canisters = 2, oxygen_tanks = 4, rope_sections = 2 }
+stamina_cost_multiplier = 1.13
+starting_equipment = { food_rations = 4, gas_canisters = 2, oxygen_tanks = 1, rope_sections = 2 }
 special_ability = "medico_free_heal"
 ability_params = { free_heal_amount = 15, hp_event_mitigation = 0.20 }
 description = "Doctor de montaña. Sabe mantenerse vivo cuando el cuerpo falla."

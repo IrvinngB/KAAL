@@ -44,7 +44,7 @@ class TestSherpaFallResistance:
         state = make_state(role="sherpa")
         mod = _build_role_modifiers(state)
         assert mod.fall_chance_multiplier == 0.7
-        assert mod.stamina_cost_multiplier == 0.85
+        assert mod.stamina_cost_multiplier == ROLES["sherpa"].stamina_cost_multiplier < 1.0
 
     def test_sherpa_stamina_cost_reduced(self):
         """Sherpa pays 15% less stamina for all actions."""
@@ -56,9 +56,8 @@ class TestSherpaFallResistance:
 
         # Sherpa should lose less stamina (delta is less negative)
         assert sherpa_deltas.stamina_delta > normal_deltas.stamina_delta
-        # Verify the multiplier is 0.85
         sherpa = ROLES["sherpa"]
-        assert sherpa.stamina_cost_multiplier == 0.85
+        assert sherpa.stamina_cost_multiplier < 1.0
 
     def test_sherpa_fall_chance_multiplier_applied(self):
         """Verify fall_chance_multiplier is 0.7 for sherpa."""
@@ -100,12 +99,11 @@ class TestTecnicoAltitudeDiscount:
         assert mod.altitude_stamina_discount == 0.90
 
     def test_tecnico_discount_below_threshold(self):
-        """Below 7000m, tecnico uses base stamina_cost_multiplier (0.95)."""
+        """Below 7000m, tecnico uses its base stamina_cost_multiplier."""
         state = make_state(role="tecnico", player=PlayerStats(altitude=5200.0))
         mod = _build_role_modifiers(state)
         # At 5200m, altitude_threshold check won't apply additional discount
-        # But base multiplier is 0.95
-        assert mod.stamina_cost_multiplier == 0.95
+        assert mod.stamina_cost_multiplier == ROLES["tecnico"].stamina_cost_multiplier
 
     def test_tecnico_discount_above_threshold(self):
         """Above 7000m, tecnico gets additional 10% discount."""

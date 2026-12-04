@@ -192,12 +192,12 @@ class TestCompletability:
 
     def _play_optimal_game(self, max_turns: int = 300) -> tuple[str, int, float]:
         """
-        Simulate an optimal player:
-        - Camp when stamina < 30 OR body_temp < 35.5 (prevent hypothermia)
-        - Use oxygen in death zone when low
-        - Eat when stamina < 55 and food available
-        - Advance aggressively when fully rested
-        - Advance normal otherwise
+        Simulate an optimal player (la estrategia que encontró el bot experto
+        de mors-core con la hipoxia: descansar abajo, empujar arriba):
+        - Abrir la válvula de oxígeno desde los 7000 m
+        - Bajo 7000 m: acampar si stamina < 65 o hace frío
+        - Antes de entrar a la zona de la muerte: llegar con stamina ≥ 60
+        - En altura: no detenerse (cada turno cuesta HP por hipoxia)
         Returns: (final_status, turns_taken, max_altitude)
         """
         import uuid
@@ -231,22 +231,20 @@ class TestCompletability:
             has_gas = state.consumables.gas_canisters > 0
             in_death_zone = altitude >= DEATH_ZONE
 
-            # Priority 1: Survive temperature threat
-            if body_temp < 35.5 and (has_food or has_gas):
+            high = altitude >= 7000
+            c = state.consumables
+            if high and c.oxygen_pct > 0 and not c.oxygen_valve_open:
+                action = ActionType.TOGGLE_OXYGEN
+            elif in_death_zone:
+                action = ActionType.ADVANCE_NORMAL
+            elif not high and (stamina < 65 or body_temp < 35.5):
                 action = ActionType.CAMP
-            # Priority 2: Oxygen in death zone
-            elif in_death_zone and state.consumables.oxygen_pct < 40 and has_gas:
-                action = ActionType.USE_OXYGEN
-            # Priority 3: Stamina is critical
-            elif stamina < 25 and (has_food or has_gas):
+            elif high and stamina < 20:
+                action = ActionType.EAT if has_food else ActionType.CAMP
+            elif altitude + 150 >= DEATH_ZONE and stamina < 60:
                 action = ActionType.CAMP
-            # Priority 4: Eat for moderate recovery
-            elif stamina < 55 and has_food:
-                action = ActionType.EAT
-            # Priority 5: Weather is dangerous
-            elif weather_val in ("WHITEOUT", "STORM") and stamina < 70:
+            elif weather_val in ("WHITEOUT", "STORM") and stamina < 70 and not high:
                 action = ActionType.CAMP
-            # Priority 6: Advance
             else:
                 action = ActionType.ADVANCE_NORMAL
 
