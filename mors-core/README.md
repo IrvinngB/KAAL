@@ -41,6 +41,20 @@ mors_core.play_game("sherpa", "rush", seed=7)          # una partida
 mors_core.process_turn(state_dict, "CAMP", seed=123)   # un turno (para la API)
 ```
 
+## Balance compartido
+
+Todos los números del juego viven en `mors-backend/app/balance.toml`. Python lo valida y lo lee en tiempo de ejecución, y Rust lo incluye al compilar (`src/balance.rs`). Además, todas las funciones aceptan `balance=` (un dict con el mismo esquema) para probar variantes sin recompilar:
+
+```python
+from app import balance
+variant = balance.CURRENT.with_changes({"events": {"weights": {"death_zone": {"PULMONARY_EDEMA": 0.3}}}})
+mors_core.simulate("medico", "balanced", 1_000_000, balance=variant.to_dict())
+```
+
+O desde la terminal, con `mors-backend/bench/balance_lab.py --set clave.anidada=valor`.
+
+La paridad también se prueba **con un balance modificado** (6 secciones cambiadas a la vez): si Python y Rust interpretaran distinto un parámetro, el test falla.
+
 ## Cómo se garantiza la paridad
 
 Python y Rust usan el mismo PRNG (SplitMix64). En los tests, el motor Python recibe esa implementación como `rng` (el motor acepta cualquier objeto con la interfaz de `random`), y en Rust se respetan el orden de las operaciones de punto flotante, el `bisect` de `random.choices` y la suma compensada (Neumaier) que usa `sum()` desde Python 3.12. Resultado: **4.000 partidas (5 roles × 2 bots × 400 semillas) idénticas** y **todos los turnos de 200 partidas idénticos** pasando por el adaptador Pydantic.

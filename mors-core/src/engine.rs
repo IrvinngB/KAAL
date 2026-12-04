@@ -1,19 +1,13 @@
 //! Port 1:1 de `app/core/game_engine.py`.
 //!
-//! El orden de las operaciones de punto flotante se respeta a propósito para
-//! que el resultado sea bit a bit igual al de Python.
+//! Todos los números salen de `Balance` (app/balance.toml). El orden de las
+//! operaciones de punto flotante se respeta a propósito para que el resultado
+//! sea bit a bit igual al de Python.
 
+use crate::balance::{Balance, RoleModifiers};
 use crate::model::*;
 use crate::rng::SplitMix64;
 use WeatherState::*;
-
-pub const SUMMIT_ALTITUDE: f64 = 8611.0;
-pub const DEATH_ZONE: f64 = 8000.0;
-pub const STARTING_ALTITUDE: f64 = 5200.0;
-pub const BASE_STAMINA_COST: f64 = 12.0;
-pub const AGGRESSIVE_ALTITUDE_GAIN: f64 = 280.0;
-pub const NORMAL_ALTITUDE_GAIN: f64 = 150.0;
-pub const DESCENT_ALTITUDE: f64 = 200.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineError {
@@ -39,48 +33,21 @@ impl EngineError {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct RoleModifiers {
-    pub stamina_cost_multiplier: f64,
-    pub fall_chance_multiplier: f64,
-    pub altitude_threshold: f64,
-    pub altitude_stamina_discount: f64,
-    pub free_heal_amount: f64,
-}
-
-impl Default for RoleModifiers {
-    fn default() -> Self {
-        Self {
-            stamina_cost_multiplier: 1.0,
-            fall_chance_multiplier: 1.0,
-            altitude_threshold: 0.0,
-            altitude_stamina_discount: 1.0,
-            free_heal_amount: 0.0,
-        }
-    }
-}
-
-fn is_medico(state: &GameState) -> bool {
-    matches!(role(&state.role).map(|r| r.ability), Some(Ability::MedicoFreeHeal { .. }))
-}
-
-pub fn validate_action(state: &GameState, action: ActionType) -> Result<(), EngineError> {
+pub fn validate_action(s: &GameState, action: ActionType, cfg: &Balance) -> Result<(), EngineError> {
     use ActionType::*;
     match action {
-        Eat if state.consumables.food_rations <= 0 => return Err(EngineError::NoFood),
-        UseOxygen if state.consumables.oxygen_tanks <= 0 => return Err(EngineError::NoOxygen),
-        SecureRoute if state.consumables.rope_sections <= 0 => return Err(EngineError::NoRope),
+        Eat if s.consumables.food_rations <= 0 => return Err(EngineError::NoFood),
+        UseOxygen if s.consumables.oxygen_tanks <= 0 => return Err(EngineError::NoOxygen),
+        SecureRoute if s.consumables.rope_sections <= 0 => return Err(EngineError::NoRope),
         UseFreeHeal => {
-            if !is_medico(state) {
+            if !cfg.role(&s.role).is_some_and(|r| r.is_medico) {
                 return Err(EngineError::NoHealAbility);
             }
-            if state.free_heal_used {
+            if s.free_heal_used {
                 return Err(EngineError::HealAlreadyUsed);
             }
         }
-        AdvanceNormal | AdvanceAggressive
-            if state.weather == Whiteout && state.consumables.rope_sections == 0 =>
-        {
+        AdvanceNormal | AdvanceAggressive if s.weather == Whiteout && s.consumables.rope_sections == 0 => {
             return Err(EngineError::WhiteoutNoRope)
         }
         _ => {}
@@ -88,119 +55,136 @@ pub fn validate_action(state: &GameState, action: ActionType) -> Result<(), Engi
     Ok(())
 }
 
-pub fn check_warnings(state: &GameState, action: ActionType) -> Vec<&'static str> {
+pub fn check_warnings(s: &GameState, action: ActionType) -> Vec<&'static str> {
     let mut w = Vec::new();
-    if action == ActionType::Camp && state.weather.is_bad() && state.consumables.gas_canisters <= 0 {
+    if action == ActionType::Camp && s.weather.is_bad() && s.consumables.gas_canisters <= 0 {
         w.push("Acampar sin gas en esta tormenta puede ser letal. Tu carpa no resistirá el frío extremo sin calefacción.");
     }
     w
 }
 
 #[inline]
-fn oxygen_mod(oxygen_pct: f64, altitude: f64, valve_open: bool) -> f64 {
+fn oxygen_mod(oxygen_pct: f64, altitude: f64, valve_open: bool, cfg: &Balance) -> f64 {
+    let o = &cfg.oxygen;
     if valve_open && oxygen_pct > 0.0 {
-        return 0.75;
+        return o.valve_open_mod;
     }
-    let base = if oxygen_pct > 50.0 {
-        0.8
-    } else if oxygen_pct < 30.0 {
-        1.4
+    let base = if oxygen_pct > o.high_pct {
+        o.high_pct_mod
+    } else if oxygen_pct < o.low_pct {
+        o.low_pct_mod
     } else {
         1.0
     };
-    if altitude >= 7000.0 {
-        base * 1.3
+    if altitude >= cfg.altitude.high {
+        base * o.high_altitude_mult
     } else {
         base
     }
 }
 
 #[inline]
-fn willpower_penalty(wp: f64) -> f64 {
-    if wp >= 30.0 {
-        1.0
-    } else if wp >= 20.0 {
-        1.05
-    } else if wp >= 10.0 {
-        1.15
-    } else {
-        1.25
+fn willpower_penalty(wp: f64, cfg: &Balance) -> f64 {
+    for &(threshold, mult) in &cfg.willpower.penalty_tiers {
+        if wp >= threshold {
+            return mult;
+        }
     }
+    cfg.willpower.penalty_floor
 }
 
 #[inline]
-fn stamina_cost(altitude: f64, weather: WeatherState, oxygen_pct: f64, willpower: f64, valve_open: bool, mult: f64) -> f64 {
-    let altitude_factor = 1.0 + (altitude / 8000.0).powf(2.0);
-    BASE_STAMINA_COST
+fn stamina_cost(
+    altitude: f64,
+    weather: WeatherState,
+    oxygen_pct: f64,
+    willpower: f64,
+    valve_open: bool,
+    mult: f64,
+    cfg: &Balance,
+) -> f64 {
+    let altitude_factor = 1.0 + (altitude / cfg.altitude.stamina_scale).powf(2.0);
+    cfg.stamina.base_cost
         * altitude_factor
-        * weather.modifier()
-        * oxygen_mod(oxygen_pct, altitude, valve_open)
-        * willpower_penalty(willpower)
+        * cfg.weather_mod(weather)
+        * oxygen_mod(oxygen_pct, altitude, valve_open, cfg)
+        * willpower_penalty(willpower, cfg)
         * mult
 }
 
 #[inline]
-fn body_temp_delta(altitude: f64, weather: WeatherState, is_night: bool, route_secured: i64) -> f64 {
-    let base_drop = 0.05;
-    let altitude_factor = (altitude - STARTING_ALTITUDE) / 1000.0;
-    let weather_factor = weather.modifier() - 1.0;
-    let night_factor = if is_night { 0.15 } else { 0.0 };
-    let secured_reduction = f64::min(0.08, route_secured as f64 * 0.015);
-    let delta = -(base_drop + altitude_factor * 0.03 + weather_factor * 0.08 + night_factor - secured_reduction);
-    delta.max(-4.0)
+fn body_temp_delta(altitude: f64, weather: WeatherState, is_night: bool, route_secured: i64, cfg: &Balance) -> f64 {
+    let t = &cfg.body_temp;
+    let altitude_factor = (altitude - cfg.altitude.start) / 1000.0;
+    let weather_factor = cfg.weather_mod(weather) - 1.0;
+    let night_factor = if is_night { t.drop_night } else { 0.0 };
+    let secured_reduction = f64::min(t.route_reduction_max, route_secured as f64 * t.route_reduction_per_turn);
+    let delta = -(t.drop_base + altitude_factor * t.drop_per_km + weather_factor * t.drop_per_weather + night_factor
+        - secured_reduction);
+    delta.max(-t.drop_max)
 }
 
 #[inline]
-fn willpower_delta(altitude: f64, turns_above_8000: i64, is_night: bool, weather: WeatherState, oxygen_flowing: bool) -> f64 {
-    let base = 0.5;
-    let altitude_factor = (altitude - STARTING_ALTITUDE) / 1000.0;
-    let night_factor = if is_night { 0.3 } else { 0.0 };
-    let mut alt_penalty = altitude_factor * 0.1;
-    let mut dz_penalty = turns_above_8000 as f64 * 0.15;
+fn willpower_delta(
+    altitude: f64,
+    turns_above_8000: i64,
+    is_night: bool,
+    weather: WeatherState,
+    oxygen_flowing: bool,
+    cfg: &Balance,
+) -> f64 {
+    let w = &cfg.willpower;
+    let altitude_factor = (altitude - cfg.altitude.start) / 1000.0;
+    let night_factor = if is_night { w.decay_night } else { 0.0 };
+    let mut alt_penalty = altitude_factor * w.decay_per_km;
+    let mut dz_penalty = turns_above_8000 as f64 * w.decay_per_death_zone_turn;
     if oxygen_flowing {
-        alt_penalty *= 0.5;
-        dz_penalty *= 0.5;
+        alt_penalty *= w.decay_oxygen_factor;
+        dz_penalty *= w.decay_oxygen_factor;
     }
-    let mut delta = -(base + alt_penalty + night_factor + dz_penalty);
+    let mut delta = -(w.decay_base + alt_penalty + night_factor + dz_penalty);
     if weather == Whiteout {
-        delta -= 1.0;
+        delta -= w.decay_whiteout;
     }
-    delta.max(-15.0)
+    delta.max(-w.decay_max)
 }
 
 #[inline]
-fn camp_stamina_recovery(weather: WeatherState, is_night: bool) -> f64 {
+fn camp_stamina_recovery(weather: WeatherState, is_night: bool, cfg: &Balance) -> f64 {
+    let c = &cfg.actions.camp;
     let mut r = match weather {
-        Clear => 40.0,
-        Storm | Whiteout => 15.0,
-        _ => 30.0,
+        Clear => c.recovery_clear,
+        Storm | Whiteout => c.recovery_bad_weather,
+        _ => c.recovery_default,
     };
     if is_night {
-        r *= 0.85;
+        r *= c.recovery_night_mult;
     }
     r
 }
 
 #[inline]
-fn camp_temp_recovery(has_gas: bool, weather: WeatherState) -> f64 {
-    let mut base = 3.0;
+fn camp_temp_recovery(has_gas: bool, weather: WeatherState, cfg: &Balance) -> f64 {
+    let c = &cfg.actions.camp;
+    let mut base = c.temp_base;
     if has_gas {
-        base += 2.0;
+        base += c.temp_gas_bonus;
     }
     if weather.is_bad() {
-        base -= 1.0;
+        base -= c.temp_bad_weather_penalty;
     }
-    f64::max(base, 1.0)
+    f64::max(base, c.temp_min)
 }
 
 #[inline]
-fn eat_stamina_recovery(altitude: f64) -> f64 {
-    if altitude >= DEATH_ZONE {
-        10.0
-    } else if altitude >= 7000.0 {
-        15.0
+fn eat_stamina_recovery(altitude: f64, cfg: &Balance) -> f64 {
+    let e = &cfg.actions.eat;
+    if altitude >= cfg.altitude.death_zone {
+        e.recovery_death_zone
+    } else if altitude >= cfg.altitude.high {
+        e.recovery_high
     } else {
-        20.0
+        e.recovery_low
     }
 }
 
@@ -209,25 +193,16 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     f64::max(lo, f64::min(hi, v))
 }
 
-pub fn build_role_modifiers(state: &GameState) -> RoleModifiers {
-    let Some(r) = role(&state.role) else {
-        return RoleModifiers::default();
-    };
-    let mut m = RoleModifiers { stamina_cost_multiplier: r.stamina_cost_multiplier, ..Default::default() };
-    match r.ability {
-        Ability::SherpaFallResistance { fall_chance_multiplier } => m.fall_chance_multiplier = fall_chance_multiplier,
-        Ability::TecnicoAltitudeDiscount { altitude_threshold, stamina_discount } => {
-            m.altitude_threshold = altitude_threshold;
-            m.altitude_stamina_discount = stamina_discount;
-        }
-        Ability::MedicoFreeHeal { free_heal_amount, .. } => m.free_heal_amount = free_heal_amount,
-        _ => {}
-    }
-    m
-}
-
-fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &RoleModifiers, rng: &mut SplitMix64) -> TurnDeltas {
+fn process_action(
+    s: &mut GameState,
+    action: ActionType,
+    is_night: bool,
+    rm: &RoleModifiers,
+    rng: &mut SplitMix64,
+    cfg: &Balance,
+) -> TurnDeltas {
     use ActionType::*;
+    let a = &cfg.actions;
     let mut d = TurnDeltas::default();
 
     // TOGGLE_OXYGEN es libre: solo gira la válvula (sin turno, sin zona de la muerte).
@@ -242,7 +217,7 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
     }
 
     let weather = s.weather;
-    let weather_mod = weather.modifier();
+    let weather_mod = cfg.weather_mod(weather);
 
     let mut altitude_mult = rm.stamina_cost_multiplier;
     if rm.altitude_threshold > 0.0 && s.player.altitude >= rm.altitude_threshold {
@@ -256,97 +231,105 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
         s.player.willpower,
         s.consumables.oxygen_valve_open,
         altitude_mult,
+        cfg,
     );
-    let night_mult = if is_night { 1.3 } else { 1.0 };
+    let night_mult = if is_night { cfg.stamina.night_multiplier } else { 1.0 };
 
     match action {
         AdvanceNormal => {
+            let an = &a.advance_normal;
             if weather == Whiteout && s.consumables.rope_sections == 0 {
-                d.stamina_delta = 5.0;
-                d.willpower_delta = -5.0;
+                d.stamina_delta = an.blocked_stamina;
+                d.willpower_delta = an.blocked_willpower;
             } else {
-                d.altitude_delta = NORMAL_ALTITUDE_GAIN;
-                d.stamina_delta = -(cost * 1.0 * night_mult);
+                d.altitude_delta = an.altitude_gain;
+                d.stamina_delta = -(cost * an.stamina_mult * night_mult);
             }
         }
         AdvanceAggressive => {
+            let aa = &a.advance_aggressive;
             if weather == Whiteout && s.consumables.rope_sections == 0 {
-                d.stamina_delta = 5.0;
-                d.willpower_delta = -8.0;
+                d.stamina_delta = aa.blocked_stamina;
+                d.willpower_delta = aa.blocked_willpower;
             } else {
-                d.altitude_delta = AGGRESSIVE_ALTITUDE_GAIN;
-                d.stamina_delta = -(cost * 1.8 * night_mult);
+                d.altitude_delta = aa.altitude_gain;
+                d.stamina_delta = -(cost * aa.stamina_mult * night_mult);
 
+                let f = &a.fall;
                 s.player.consecutive_aggressive_actions += 1;
-                let consecutive_penalty = s.player.consecutive_aggressive_actions as f64 * 0.08;
-                let mut fall_chance =
-                    0.05 + (f64::max(0.0, (100.0 - s.player.stamina) / 100.0 * 0.3) + consecutive_penalty) * weather_mod;
-                fall_chance *= 1.0 - f64::min(0.3, s.route_secured as f64 * 0.1);
+                let consecutive_penalty = s.player.consecutive_aggressive_actions as f64 * f.consecutive_penalty;
+                let mut fall_chance = f.base_chance
+                    + (f64::max(0.0, (100.0 - s.player.stamina) / 100.0 * f.exhaustion_factor) + consecutive_penalty)
+                        * weather_mod;
+                fall_chance *= 1.0 - f64::min(f.rope_reduction_max, s.route_secured as f64 * f.rope_reduction_per_turn);
                 fall_chance *= rm.fall_chance_multiplier;
                 if rng.random() < fall_chance {
-                    let fall_damage = 20.0 + rng.uniform(0.0, 15.0);
+                    let fall_damage = f.damage_min + rng.uniform(0.0, f.damage_range);
                     d.hp_delta = -fall_damage;
                 }
             }
         }
         SecureRoute => {
+            let sr = &a.secure_route;
             if s.consumables.rope_sections > 0 {
                 s.consumables.rope_sections -= 1;
-                s.route_secured += 3;
-                d.route_secured_delta = 3;
-                d.stamina_delta = -cost * 0.6;
+                s.route_secured += sr.route_turns;
+                d.route_secured_delta = sr.route_turns;
+                d.stamina_delta = -cost * sr.stamina_mult;
             } else {
-                d.stamina_delta = -cost * 0.3;
+                d.stamina_delta = -cost * sr.no_rope_stamina_mult;
             }
         }
         Camp => {
-            d.stamina_delta = camp_stamina_recovery(weather, is_night);
+            let c = &a.camp;
+            d.stamina_delta = camp_stamina_recovery(weather, is_night, cfg);
             let has_gas = s.consumables.gas_canisters > 0;
             if weather.is_bad() && !has_gas {
                 d.stamina_delta = 0.0;
-                d.temp_delta = -4.0;
-                d.hp_delta = -25.0;
-                d.willpower_delta = -15.0;
+                d.temp_delta = c.lethal_temp;
+                d.hp_delta = c.lethal_hp;
+                d.willpower_delta = c.lethal_willpower;
                 s.death_cause = Some(DeathCause::Storm);
             } else {
                 if s.consumables.food_rations > 0 {
                     s.consumables.food_rations -= 1;
-                    d.willpower_delta = 8.0;
+                    d.willpower_delta = c.willpower_with_food;
                 } else {
-                    d.willpower_delta = 2.0;
+                    d.willpower_delta = c.willpower_without_food;
                 }
                 if has_gas {
                     s.consumables.gas_canisters -= 1;
                 }
-                d.temp_delta = camp_temp_recovery(has_gas, weather);
+                d.temp_delta = camp_temp_recovery(has_gas, weather, cfg);
             }
         }
         ToggleOxygen => unreachable!("se resuelve antes del match"),
         UseOxygen => {
             if s.consumables.oxygen_tanks > 0 {
                 s.consumables.oxygen_tanks -= 1;
-                s.consumables.oxygen_pct = f64::min(100.0, s.consumables.oxygen_pct + 30.0);
-                d.oxygen_delta = 30.0;
-                d.willpower_delta = 10.0;
+                s.consumables.oxygen_pct = f64::min(100.0, s.consumables.oxygen_pct + cfg.oxygen.tank_refill);
+                d.oxygen_delta = cfg.oxygen.tank_refill;
+                d.willpower_delta = cfg.oxygen.tank_willpower;
             }
         }
         Eat => {
             if s.consumables.food_rations > 0 {
                 s.consumables.food_rations -= 1;
-                d.stamina_delta = eat_stamina_recovery(s.player.altitude);
-                d.willpower_delta = 5.0;
+                d.stamina_delta = eat_stamina_recovery(s.player.altitude, cfg);
+                d.willpower_delta = a.eat.willpower;
             }
         }
         Descend => {
-            d.altitude_delta = -DESCENT_ALTITUDE;
-            d.stamina_delta = -(cost * 0.3);
-            d.temp_delta = 0.5;
-            d.willpower_delta = -2.0;
+            let de = &a.descend;
+            d.altitude_delta = -de.altitude_loss;
+            d.stamina_delta = -(cost * de.stamina_mult);
+            d.temp_delta = de.temp;
+            d.willpower_delta = de.willpower;
         }
         Rest => {
-            d.stamina_delta = 10.0;
-            d.temp_delta = 0.3;
-            d.willpower_delta = -3.0;
+            d.stamina_delta = a.rest.stamina;
+            d.temp_delta = a.rest.temp;
+            d.willpower_delta = a.rest.willpower;
         }
         UseFreeHeal => {
             if rm.free_heal_amount > 0.0 && !s.free_heal_used {
@@ -366,7 +349,7 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
         }
     }
     if d.temp_delta != 0.0 {
-        p.body_temp = clamp(p.body_temp + d.temp_delta, 0.0, 38.0);
+        p.body_temp = clamp(p.body_temp + d.temp_delta, 0.0, cfg.body_temp.max);
     }
     if d.willpower_delta != 0.0 {
         p.willpower = clamp(p.willpower + d.willpower_delta, 0.0, 100.0);
@@ -376,13 +359,14 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
     if p.altitude > p.max_altitude_reached {
         p.max_altitude_reached = p.altitude;
     }
-    if p.altitude >= SUMMIT_ALTITUDE && p.hp > 0.0 {
+    if p.altitude >= cfg.altitude.summit && p.hp > 0.0 {
         s.status = SessionStatus::Summit;
     }
-    if p.altitude >= DEATH_ZONE {
+    if p.altitude >= cfg.altitude.death_zone {
         if !p.entered_death_zone {
-            d.willpower_delta += 15.0;
-            p.willpower = f64::min(100.0, p.willpower + 15.0);
+            let bonus = cfg.willpower.death_zone_bonus;
+            d.willpower_delta += bonus;
+            p.willpower = f64::min(100.0, p.willpower + bonus);
             p.entered_death_zone = true;
         }
         p.turns_above_8000 += 1;
@@ -390,10 +374,11 @@ fn process_action(s: &mut GameState, action: ActionType, is_night: bool, rm: &Ro
     d
 }
 
-fn apply_passive_damage(s: &mut GameState, d: &mut TurnDeltas) {
+fn apply_passive_damage(s: &mut GameState, d: &mut TurnDeltas, cfg: &Balance) {
+    let t = &cfg.body_temp;
     let p = &mut s.player;
-    if p.body_temp < 35.0 {
-        let loss = (35.0 - p.body_temp) * 2.0;
+    if p.body_temp < t.hypothermia_threshold {
+        let loss = (t.hypothermia_threshold - p.body_temp) * t.hypothermia_hp_per_degree;
         p.hp = f64::max(0.0, p.hp - loss);
         d.hp_delta -= loss;
         if p.hp <= 0.0 && s.death_cause.is_none() {
@@ -401,42 +386,44 @@ fn apply_passive_damage(s: &mut GameState, d: &mut TurnDeltas) {
         }
     }
     if p.stamina <= 0.0 {
-        p.hp = f64::max(0.0, p.hp - 5.0);
-        d.hp_delta -= 5.0;
+        let loss = cfg.passive.exhaustion_hp;
+        p.hp = f64::max(0.0, p.hp - loss);
+        d.hp_delta -= loss;
         if p.hp <= 0.0 && s.death_cause.is_none() {
             s.death_cause = Some(DeathCause::Exhaustion);
         }
     }
     if p.willpower <= 0.0 && p.stamina <= 0.0 {
-        p.hp = f64::max(0.0, p.hp - 2.5);
-        d.hp_delta -= 2.5;
+        let loss = cfg.passive.collapse_hp;
+        p.hp = f64::max(0.0, p.hp - loss);
+        d.hp_delta -= loss;
     }
     if p.hp <= 0.0 && s.death_cause.is_none() {
         s.death_cause = Some(DeathCause::Exhaustion);
     }
 }
 
-fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool) {
+fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool, cfg: &Balance) {
     let weather = s.weather;
-    let td = body_temp_delta(s.player.altitude, weather, is_night, s.route_secured);
+    let td = body_temp_delta(s.player.altitude, weather, is_night, s.route_secured, cfg);
     s.player.body_temp += td;
     d.temp_delta += td;
 
     let oxygen_flowing = s.consumables.oxygen_valve_open && s.consumables.oxygen_pct > 0.0;
-    let wd = willpower_delta(s.player.altitude, s.player.turns_above_8000, is_night, weather, oxygen_flowing);
+    let wd = willpower_delta(s.player.altitude, s.player.turns_above_8000, is_night, weather, oxygen_flowing, cfg);
     s.player.willpower = clamp(s.player.willpower + wd, 0.0, 100.0);
     d.willpower_delta += wd;
 
-    if s.player.altitude >= 7000.0 && s.consumables.oxygen_valve_open && s.consumables.oxygen_pct > 0.0 {
+    if s.player.altitude >= cfg.altitude.high && s.consumables.oxygen_valve_open && s.consumables.oxygen_pct > 0.0 {
         let old = s.consumables.oxygen_pct;
-        s.consumables.oxygen_pct = f64::max(0.0, s.consumables.oxygen_pct - 5.0);
+        s.consumables.oxygen_pct = f64::max(0.0, s.consumables.oxygen_pct - cfg.oxygen.drain_per_turn);
         d.oxygen_delta -= old - s.consumables.oxygen_pct;
     }
 
-    s.player.body_temp = clamp(s.player.body_temp, 0.0, 38.0);
+    s.player.body_temp = clamp(s.player.body_temp, 0.0, cfg.body_temp.max);
     s.player.willpower = clamp(s.player.willpower, 0.0, 100.0);
 
-    apply_passive_damage(s, d);
+    apply_passive_damage(s, d, cfg);
 
     if d.stamina_delta <= 0.0 {
         s.turns_without_stamina_recovery += 1;
@@ -448,20 +435,20 @@ fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool) {
     }
 }
 
-/// Equivalente a `game_engine.process`, pero muta el estado en sitio
-/// (Python hace `model_copy(deep=True)`; aquí el llamador decide si clona).
+/// Equivalente a `game_engine.process`, pero muta el estado en sitio.
 pub fn process(
     s: &mut GameState,
     action: ActionType,
     rng: &mut SplitMix64,
+    cfg: &Balance,
 ) -> Result<(TurnDeltas, Vec<&'static str>), EngineError> {
-    validate_action(s, action)?;
+    validate_action(s, action, cfg)?;
     let warnings = check_warnings(s, action);
-    let is_night = s.turn % 24 >= 12;
-    let rm = build_role_modifiers(s);
-    let mut d = process_action(s, action, is_night, &rm, rng);
+    let is_night = cfg.is_night(s.turn);
+    let rm = cfg.role_mods(&s.role);
+    let mut d = process_action(s, action, is_night, &rm, rng, cfg);
     if action != ActionType::ToggleOxygen {
-        tick(s, &mut d, is_night);
+        tick(s, &mut d, is_night, cfg);
         s.last_action = Some(action);
     }
     if s.player.hp <= 0.0 {

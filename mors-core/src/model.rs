@@ -1,6 +1,9 @@
-//! Modelos del dominio: espejo de `app/models` (enums, GameState, roles).
+//! Modelos del dominio: espejo de `app/models` (enums y GameState).
+//! Los números del juego viven en `balance.rs` (app/balance.toml).
 
 use serde::{Deserialize, Serialize};
+
+use crate::balance::Balance;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ActionType {
@@ -68,17 +71,6 @@ impl WeatherState {
         WeatherState::Storm,
         WeatherState::Whiteout,
     ];
-
-    #[inline]
-    pub fn modifier(self) -> f64 {
-        match self {
-            WeatherState::Clear => 1.0,
-            WeatherState::Cloudy => 1.2,
-            WeatherState::Wind => 1.5,
-            WeatherState::Storm => 2.0,
-            WeatherState::Whiteout => 3.0,
-        }
-    }
 
     #[inline]
     pub fn is_bad(self) -> bool {
@@ -175,13 +167,14 @@ pub struct PlayerStats {
 
 impl Default for PlayerStats {
     fn default() -> Self {
+        let b = Balance::builtin();
         Self {
-            hp: 100.0,
-            stamina: 100.0,
-            body_temp: 37.0,
-            willpower: 100.0,
-            altitude: 5200.0,
-            max_altitude_reached: 5200.0,
+            hp: b.start.hp,
+            stamina: b.start.stamina,
+            body_temp: b.start.body_temp,
+            willpower: b.start.willpower,
+            altitude: b.altitude.start,
+            max_altitude_reached: b.altitude.start,
             turns_above_8000: 0,
             entered_death_zone: false,
             consecutive_aggressive_actions: 0,
@@ -202,12 +195,13 @@ pub struct Consumables {
 
 impl Default for Consumables {
     fn default() -> Self {
+        let b = Balance::builtin();
         Self {
-            food_rations: 8,
-            gas_canisters: 3,
-            oxygen_tanks: 0,
-            rope_sections: 1,
-            oxygen_pct: 100.0,
+            food_rations: b.start.food_rations,
+            gas_canisters: b.start.gas_canisters,
+            oxygen_tanks: b.start.oxygen_tanks,
+            rope_sections: b.start.rope_sections,
+            oxygen_pct: b.start.oxygen_pct,
             oxygen_valve_open: false,
         }
     }
@@ -263,80 +257,4 @@ pub struct TurnDeltas {
     pub altitude_delta: f64,
     pub oxygen_delta: f64,
     pub route_secured_delta: i64,
-}
-
-// ---------------------------------------------------------------------------
-// Roles (espejo de roles_registry.py)
-// ---------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Ability {
-    None,
-    SherpaFallResistance { fall_chance_multiplier: f64 },
-    InvestigatorForecast { forecast_reliability_bonus: f64 },
-    TecnicoAltitudeDiscount { altitude_threshold: f64, stamina_discount: f64 },
-    MedicoFreeHeal { free_heal_amount: f64, hp_event_mitigation: f64 },
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct RoleDef {
-    pub id: &'static str,
-    pub hp_delta: f64,
-    pub stamina_delta: f64,
-    pub willpower_delta: f64,
-    pub stamina_cost_multiplier: f64,
-    /// (food, gas, oxygen_tanks, rope)
-    pub equipment: (i64, i64, i64, i64),
-    pub ability: Ability,
-}
-
-pub const ROLES: [RoleDef; 5] = [
-    RoleDef {
-        id: "sherpa",
-        hp_delta: 5.0,
-        stamina_delta: 15.0,
-        willpower_delta: -5.0,
-        stamina_cost_multiplier: 0.85,
-        equipment: (2, 2, 3, 4),
-        ability: Ability::SherpaFallResistance { fall_chance_multiplier: 0.7 },
-    },
-    RoleDef {
-        id: "clasico",
-        hp_delta: 5.0,
-        stamina_delta: 5.0,
-        willpower_delta: 5.0,
-        stamina_cost_multiplier: 1.10,
-        equipment: (0, 0, 0, 0),
-        ability: Ability::None,
-    },
-    RoleDef {
-        id: "investigador",
-        hp_delta: -5.0,
-        stamina_delta: -5.0,
-        willpower_delta: 15.0,
-        stamina_cost_multiplier: 1.0,
-        equipment: (2, 2, 4, 2),
-        ability: Ability::InvestigatorForecast { forecast_reliability_bonus: 0.25 },
-    },
-    RoleDef {
-        id: "tecnico",
-        hp_delta: 0.0,
-        stamina_delta: 0.0,
-        willpower_delta: 0.0,
-        stamina_cost_multiplier: 0.95,
-        equipment: (2, 3, 3, 4),
-        ability: Ability::TecnicoAltitudeDiscount { altitude_threshold: 7000.0, stamina_discount: 0.90 },
-    },
-    RoleDef {
-        id: "medico",
-        hp_delta: -5.0,
-        stamina_delta: -10.0,
-        willpower_delta: 15.0,
-        stamina_cost_multiplier: 1.0,
-        equipment: (4, 2, 4, 2),
-        ability: Ability::MedicoFreeHeal { free_heal_amount: 15.0, hp_event_mitigation: 0.20 },
-    },
-];
-
-pub fn role(id: &str) -> Option<&'static RoleDef> {
-    ROLES.iter().find(|r| r.id == id)
 }

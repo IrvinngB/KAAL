@@ -1,18 +1,11 @@
 //! Port de la parte mecánica de `app/services/event_service.py`.
 //! La narrativa se representa con un índice (el texto vive en Python).
 
+use crate::balance::Balance;
 use crate::model::{EventType::*, *};
 use crate::rng::SplitMix64;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct EventEffect {
-    pub hp: f64,
-    pub stamina: f64,
-    pub temp: f64,
-    pub willpower: f64,
-    pub oxygen: f64,
-    pub rope: i64,
-}
+pub use crate::balance::EffectCfg as EventEffect;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RolledEvent {
@@ -21,19 +14,11 @@ pub struct RolledEvent {
     pub effect: EventEffect,
 }
 
-fn definition(e: EventType) -> (usize, EventEffect) {
-    let z = EventEffect::default();
+/// Cantidad de textos narrativos por evento (los textos viven en Python).
+fn narrative_count(e: EventType) -> usize {
     match e {
-        DistantAvalanche => (3, EventEffect { willpower: -15.0, ..z }),
-        Hallucination => (4, EventEffect { willpower: -20.0, ..z }),
-        WindGust => (3, EventEffect { stamina: -15.0, ..z }),
-        O2RegulatorFail => (3, EventEffect { oxygen: -100.0, ..z }),
-        Frostbite => (3, EventEffect { hp: -10.0, temp: -2.0, ..z }),
-        PulmonaryEdema => (3, EventEffect { hp: -20.0, stamina: -30.0, ..z }),
-        TentCollapse => (3, EventEffect { stamina: -25.0, temp: -3.0, ..z }),
-        PartnerVision => (3, EventEffect { willpower: -5.0, ..z }),
-        EquipmentDrop => (3, EventEffect { rope: -1, ..z }),
-        SecondWind => (3, EventEffect { stamina: 20.0, willpower: 10.0, ..z }),
+        Hallucination => 4,
+        _ => 3,
     }
 }
 
@@ -56,62 +41,66 @@ fn python_fsum(xs: &[f64]) -> f64 {
     f
 }
 
-fn base_event_chance(s: &GameState) -> f64 {
-    let mut base = 0.15;
+fn base_event_chance(s: &GameState, cfg: &Balance) -> f64 {
+    let e = &cfg.events;
+    let mut base = e.base_chance;
     if s.player.turns_above_8000 > 0 {
-        base += s.player.turns_above_8000 as f64 * 0.05;
+        base += s.player.turns_above_8000 as f64 * e.per_death_zone_turn;
     }
-    if s.player.willpower < 30.0 {
-        base += 0.05;
+    if s.player.willpower < e.low_willpower_threshold {
+        base += e.low_willpower_bonus;
     }
-    f64::min(base, 0.50)
+    f64::min(base, e.max_chance)
 }
 
-pub fn roll_event(s: &GameState, last_action: ActionType, rng: &mut SplitMix64) -> Option<RolledEvent> {
+pub fn roll_event(s: &GameState, last_action: ActionType, rng: &mut SplitMix64, cfg: &Balance) -> Option<RolledEvent> {
     if s.status != SessionStatus::Alive {
         return None;
     }
-    if rng.random() > base_event_chance(s) {
+    if rng.random() > base_event_chance(s, cfg) {
         return None;
     }
+    let ev = &cfg.events;
     let in_death_zone = s.player.turns_above_8000 > 0;
 
-    if rng.random() < 0.1 && s.turns_without_stamina_recovery >= 10 {
-        let (n, effect) = definition(SecondWind);
-        return Some(RolledEvent { event_type: SecondWind, narrative_idx: rng.choice_idx(n), effect });
+    if rng.random() < ev.second_wind_chance && s.turns_without_stamina_recovery >= ev.second_wind_min_turns {
+        let narrative_idx = rng.choice_idx(narrative_count(SecondWind));
+        return Some(RolledEvent { event_type: SecondWind, narrative_idx, effect: cfg.effect(SecondWind) });
     }
 
     let mut pool = [DistantAvalanche; 8];
     let mut weights = [0.0f64; 8];
     let mut n = 0;
-    let mut push = |e: EventType, w: f64| {
+    let table = if in_death_zone { &ev.weight_death_zone } else { &ev.weight_normal };
+    let mut push = |e: EventType| {
         pool[n] = e;
-        weights[n] = w;
+        weights[n] = table[e as usize];
         n += 1;
     };
 
+    // El orden importa (bisect sobre pesos acumulados): igual que en Python.
     if in_death_zone {
-        push(Hallucination, 0.3);
-        push(PulmonaryEdema, 0.4);
-        push(Frostbite, 0.3);
+        push(Hallucination);
+        push(PulmonaryEdema);
+        push(Frostbite);
     } else {
-        push(DistantAvalanche, 0.20);
-        push(PartnerVision, 0.15);
-        push(EquipmentDrop, 0.15);
+        push(DistantAvalanche);
+        push(PartnerVision);
+        push(EquipmentDrop);
         if matches!(s.weather, WeatherState::Wind | WeatherState::Storm | WeatherState::Whiteout) {
-            push(WindGust, 0.25);
+            push(WindGust);
             if last_action == ActionType::Camp {
-                push(TentCollapse, 0.20);
+                push(TentCollapse);
             }
         }
         if s.consumables.oxygen_pct > 0.0 {
-            push(O2RegulatorFail, 0.15);
+            push(O2RegulatorFail);
         }
-        if s.player.altitude >= 7000.0 {
-            push(Hallucination, 0.10);
+        if s.player.altitude >= cfg.altitude.high {
+            push(Hallucination);
         }
-        if s.player.body_temp < 35.5 {
-            push(Frostbite, 0.20);
+        if s.player.body_temp < ev.frostbite_temp_threshold {
+            push(Frostbite);
         }
     }
 
@@ -123,6 +112,6 @@ pub fn roll_event(s: &GameState, last_action: ActionType, rng: &mut SplitMix64) 
         norm[i] = weights[i] / total;
     }
     let event_type = pool[rng.choices_idx(&norm[..n])];
-    let (k, effect) = definition(event_type);
-    Some(RolledEvent { event_type, narrative_idx: rng.choice_idx(k), effect })
+    let narrative_idx = rng.choice_idx(narrative_count(event_type));
+    Some(RolledEvent { event_type, narrative_idx, effect: cfg.effect(event_type) })
 }

@@ -3,6 +3,7 @@
 
 use rayon::prelude::*;
 
+use crate::balance::Balance;
 use crate::engine::{self, EngineError};
 use crate::events::{roll_event, RolledEvent};
 use crate::model::{ActionType as A, WeatherState as W, *};
@@ -11,23 +12,21 @@ use crate::weather::{compute_forecast_reliability, generate_forecast, next_weath
 
 pub const MAX_TURNS: i64 = 200;
 
-fn forecast_bonus(role_id: &str) -> f64 {
-    match role(role_id).map(|r| r.ability) {
-        Some(Ability::InvestigatorForecast { forecast_reliability_bonus }) => forecast_reliability_bonus,
-        _ => 0.0,
-    }
-}
-
-fn hp_mitigation(role_id: &str) -> f64 {
-    match role(role_id).map(|r| r.ability) {
-        Some(Ability::MedicoFreeHeal { hp_event_mitigation, .. }) => hp_event_mitigation,
-        _ => 0.0,
-    }
-}
-
-pub fn new_game(role_id: &str, rng: &mut SplitMix64) -> GameState {
+pub fn new_game(role_id: &str, rng: &mut SplitMix64, cfg: &Balance) -> GameState {
     let mut s = GameState { role: role_id.to_string(), ..Default::default() };
-    if let Some(r) = role(role_id) {
+    let st = &cfg.start;
+    s.player.hp = st.hp;
+    s.player.stamina = st.stamina;
+    s.player.body_temp = st.body_temp;
+    s.player.willpower = st.willpower;
+    s.player.altitude = cfg.altitude.start;
+    s.player.max_altitude_reached = cfg.altitude.start;
+    s.consumables.food_rations = st.food_rations;
+    s.consumables.gas_canisters = st.gas_canisters;
+    s.consumables.oxygen_tanks = st.oxygen_tanks;
+    s.consumables.rope_sections = st.rope_sections;
+    s.consumables.oxygen_pct = st.oxygen_pct;
+    if let Some(r) = cfg.role(role_id) {
         let p = &mut s.player;
         p.hp = f64::max(0.0, f64::min(100.0, p.hp + r.hp_delta));
         p.stamina = f64::max(0.0, f64::min(100.0, p.stamina + r.stamina_delta));
@@ -38,7 +37,7 @@ pub fn new_game(role_id: &str, rng: &mut SplitMix64) -> GameState {
         c.oxygen_tanks += r.equipment.2;
         c.rope_sections += r.equipment.3;
     }
-    let reliability = f64::min(1.0, 1.0 + forecast_bonus(role_id));
+    let reliability = f64::min(1.0, 1.0 + cfg.role_mods(role_id).forecast_reliability_bonus);
     s.weather = W::Clear;
     s.weather_forecast = generate_forecast(W::Clear, reliability, rng);
     s.forecast_reliability = reliability;
@@ -53,18 +52,19 @@ pub struct TurnOutcome {
 }
 
 /// Un turno completo: motor + clima + evento. Muta `s` en sitio.
-pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64) -> Result<TurnOutcome, EngineError> {
-    let (mut d, warnings) = engine::process(s, action, rng)?;
+pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64, cfg: &Balance) -> Result<TurnOutcome, EngineError> {
+    let (mut d, warnings) = engine::process(s, action, rng, cfg)?;
 
     // TOGGLE_OXYGEN es libre: sin clima ni evento.
     if action == A::ToggleOxygen {
         return Ok(TurnOutcome { deltas: d, event: None, warnings });
     }
 
+    let mods = cfg.role_mods(&s.role);
     if s.status == SessionStatus::Alive {
-        let next_w = next_weather(s.weather, rng);
-        let mut reliability = compute_forecast_reliability(s.player.altitude, s.turn % 24 >= 12, s.weather);
-        let bonus = forecast_bonus(&s.role);
+        let next_w = next_weather(s.weather, rng, cfg);
+        let mut reliability = compute_forecast_reliability(s.player.altitude, cfg.is_night(s.turn), s.weather, cfg);
+        let bonus = mods.forecast_reliability_bonus;
         if bonus != 0.0 {
             reliability = f64::min(1.0, reliability + bonus);
         }
@@ -73,38 +73,38 @@ pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64) -> Result<T
         s.weather = next_w;
     }
 
-    let mut event = roll_event(s, action, rng);
+    let mut event = roll_event(s, action, rng, cfg);
     if let Some(ev) = event.as_mut() {
-        let mitigation = hp_mitigation(&s.role);
-        if ev.effect.hp != 0.0 && mitigation > 0.0 {
-            ev.effect.hp *= 1.0 - mitigation;
+        let mitigation = mods.hp_event_mitigation;
+        if ev.effect.hp_delta != 0.0 && mitigation > 0.0 {
+            ev.effect.hp_delta *= 1.0 - mitigation;
         }
         let e = ev.effect;
-        d.hp_delta += e.hp;
-        d.stamina_delta += e.stamina;
-        d.temp_delta += e.temp;
-        d.willpower_delta += e.willpower;
-        d.oxygen_delta += e.oxygen;
+        d.hp_delta += e.hp_delta;
+        d.stamina_delta += e.stamina_delta;
+        d.temp_delta += e.temp_delta;
+        d.willpower_delta += e.willpower_delta;
+        d.oxygen_delta += e.oxygen_delta;
 
         let p = &mut s.player;
         let c = &mut s.consumables;
-        if e.hp != 0.0 {
-            p.hp = f64::max(0.0, f64::min(100.0, p.hp + e.hp));
+        if e.hp_delta != 0.0 {
+            p.hp = f64::max(0.0, f64::min(100.0, p.hp + e.hp_delta));
         }
-        if e.stamina != 0.0 {
-            p.stamina = f64::max(0.0, f64::min(100.0, p.stamina + e.stamina));
+        if e.stamina_delta != 0.0 {
+            p.stamina = f64::max(0.0, f64::min(100.0, p.stamina + e.stamina_delta));
         }
-        if e.temp != 0.0 {
-            p.body_temp = f64::max(0.0, f64::min(38.0, p.body_temp + e.temp));
+        if e.temp_delta != 0.0 {
+            p.body_temp = f64::max(0.0, f64::min(cfg.body_temp.max, p.body_temp + e.temp_delta));
         }
-        if e.willpower != 0.0 {
-            p.willpower = f64::max(0.0, f64::min(100.0, p.willpower + e.willpower));
+        if e.willpower_delta != 0.0 {
+            p.willpower = f64::max(0.0, f64::min(100.0, p.willpower + e.willpower_delta));
         }
-        if e.oxygen != 0.0 {
-            c.oxygen_pct = f64::max(0.0, f64::min(100.0, c.oxygen_pct + e.oxygen));
+        if e.oxygen_delta != 0.0 {
+            c.oxygen_pct = f64::max(0.0, f64::min(100.0, c.oxygen_pct + e.oxygen_delta));
         }
-        if e.rope != 0 {
-            c.rope_sections = (c.rope_sections + e.rope).max(0);
+        if e.rope_delta != 0 {
+            c.rope_sections = (c.rope_sections + e.rope_delta).max(0);
         }
         if p.hp <= 0.0 && s.death_cause.is_none() {
             s.status = SessionStatus::Dead;
@@ -203,15 +203,15 @@ impl Policy {
 }
 
 /// Juega una partida completa y devuelve el estado final.
-pub fn play_game(role_id: &str, policy: Policy, seed: u64) -> GameState {
+pub fn play_game(role_id: &str, policy: Policy, seed: u64, cfg: &Balance) -> GameState {
     let mut rng = SplitMix64::new(seed);
-    let mut s = new_game(role_id, &mut rng);
+    let mut s = new_game(role_id, &mut rng, cfg);
     let mut steps = 0;
     while s.status == SessionStatus::Alive && s.turn < MAX_TURNS && steps < MAX_TURNS * 3 {
         let action = policy.choose(&s);
-        if play_turn(&mut s, action, &mut rng).is_err() {
+        if play_turn(&mut s, action, &mut rng, cfg).is_err() {
             // Los bots nunca eligen acciones inválidas; por seguridad, descansar.
-            play_turn(&mut s, A::Rest, &mut rng).expect("REST siempre es válida");
+            play_turn(&mut s, A::Rest, &mut rng, cfg).expect("REST siempre es válida");
         }
         steps += 1;
     }
@@ -271,13 +271,13 @@ impl SimSummary {
 }
 
 /// Simula `n` partidas con semillas `seed..seed+n`. `parallel` usa todos los núcleos.
-pub fn simulate(role_id: &str, policy: Policy, n: u64, seed: u64, parallel: bool) -> SimSummary {
+pub fn simulate(role_id: &str, policy: Policy, n: u64, seed: u64, parallel: bool, cfg: &Balance) -> SimSummary {
     if parallel {
         (0..n)
             .into_par_iter()
-            .fold(SimSummary::default, |acc, i| acc.add_game(&play_game(role_id, policy, seed + i)))
+            .fold(SimSummary::default, |acc, i| acc.add_game(&play_game(role_id, policy, seed + i, cfg)))
             .reduce(SimSummary::default, SimSummary::merge)
     } else {
-        (0..n).fold(SimSummary::default(), |acc, i| acc.add_game(&play_game(role_id, policy, seed + i)))
+        (0..n).fold(SimSummary::default(), |acc, i| acc.add_game(&play_game(role_id, policy, seed + i, cfg)))
     }
 }
