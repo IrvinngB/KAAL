@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "mors-core"
+version = "0.1.0"
+description = "Motor de MORS/KAAL en Rust, expuesto a Python con PyO3"
+requires-python = ">=3.10"
+
+[tool.maturin]
+features = ["python"]
+module-name = "mors_core"

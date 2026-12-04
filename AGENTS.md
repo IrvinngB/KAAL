@@ -35,6 +35,16 @@ npm run type-check   # vue-tsc --build
 
 > ⚠️ **Tailwind v4** — NO usa `tailwind.config.js` legacy. Configuración vía `@tailwindcss/vite` plugin + `@import "tailwindcss"` + `@theme {}` en CSS. Si agregas colors, van en `src/assets/main.css` bajo `@theme {}`, no en un archivo de configuración separado.
 
+### Motor en Rust (mors-core) — opcional, para simulación y balance
+
+```bash
+cd mors-core && maturin develop --release        # instala el módulo mors_core en el venv
+PYTHONPATH=mors-backend .venv/bin/python -m pytest mors-backend/tests/parity -q   # paridad Python ↔ Rust
+PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/run_benchmarks.py     # benchmarks
+```
+
+> ⚠️ Si cambiás una regla del motor en Python, replicala en `mors-core/src/` o los tests de paridad fallan. La API sigue usando el motor Python (ver `mors-core/README.md`).
+
 ---
 
 ## Arquitectura

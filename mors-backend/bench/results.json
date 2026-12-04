@@ -1,0 +1,105 @@
+{
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+    "cpus": 2
+  },
+  "single_turn": {
+    "python_engine_ns": 70956.99666666667,
+    "rust_via_pydantic_ns": 13680.543333333333,
+    "rust_via_dict_ns": 3540.346666666667,
+    "pydantic_dump_only_ns": 3152.06,
+    "rust_native_ns": 81.53057913118009
+  },
+  "http": {
+    "http_turn_p50_ns": 1387893,
+    "http_turn_p95_ns": 2032703
+  },
+  "monte_carlo": [
+    {
+      "role": "sherpa",
+      "python_games_per_s": 266.0456339312314,
+      "python_us_per_turn": 76.27960181427136,
+      "rust_1thread_games_per_s": 200948.84023325914,
+      "rust_parallel_games_per_s": 561240.6142960563,
+      "rust_big_seconds": 1.7817669899999373,
+      "summit_rate": 0.61924,
+      "avg_turns": 49.289112,
+      "death_causes": {
+        "DEAD_EXHAUSTION": 0.127277,
+        "DEAD_COLD": 0.007924,
+        "DEAD_FALL": 0.000761,
+        "DEAD_STORM": 0.0,
+        "DEAD_EDEMA": 0.244798
+      }
+    },
+    {
+      "role": "clasico",
+      "python_games_per_s": 279.75209625875783,
+      "python_us_per_turn": 74.5530150165813,
+      "rust_1thread_games_per_s": 213139.90460873875,
+      "rust_parallel_games_per_s": 557618.4849671357,
+      "rust_big_seconds": 1.7933408359999703,
+      "summit_rate": 0.405862,
+      "avg_turns": 48.014209,
+      "death_causes": {
+        "DEAD_EXHAUSTION": 0.244988,
+        "DEAD_COLD": 0.005317,
+        "DEAD_FALL": 0.000881,
+        "DEAD_STORM": 0.0,
+        "DEAD_EDEMA": 0.342952
+      }
+    },
+    {
+      "role": "investigador",
+      "python_games_per_s": 271.1935217890264,
+      "python_us_per_turn": 76.34060113452988,
+      "rust_1thread_games_per_s": 277033.17416881677,
+      "rust_parallel_games_per_s": 624208.3769856772,
+      "rust_big_seconds": 1.6020291249999445,
+      "summit_rate": 0.583822,
+      "avg_turns": 48.306884,
+      "death_causes": {
+        "DEAD_EXHAUSTION": 0.141839,
+        "DEAD_COLD": 0.008767,
+        "DEAD_FALL": 0.001355,
+        "DEAD_STORM": 0.0,
+        "DEAD_EDEMA": 0.264217
+      }
+    },
+    {
+      "role": "tecnico",
+      "python_games_per_s": 258.8774126498191,
+      "python_us_per_turn": 77.10089976248109,
+      "rust_1thread_games_per_s": 300895.4045480187,
+      "rust_parallel_games_per_s": 601259.7922251762,
+      "rust_big_seconds": 1.663174576000074,
+      "summit_rate": 0.571141,
+      "avg_turns": 50.257479,
+      "death_causes": {
+        "DEAD_EXHAUSTION": 0.144371,
+        "DEAD_COLD": 0.008566,
+        "DEAD_FALL": 0.00134,
+        "DEAD_STORM": 0.0,
+        "DEAD_EDEMA": 0.274582
+      }
+    },
+    {
+      "role": "medico",
+      "python_games_per_s": 263.80492762496,
+      "python_us_per_turn": 74.92350399256787,
+      "rust_1thread_games_per_s": 299250.0494521212,
+      "rust_parallel_games_per_s": 547174.3369790533,
+      "rust_big_seconds": 1.8275710909999816,
+      "summit_rate": 0.817084,
+      "avg_turns": 50.786485,
+      "death_causes": {
+        "DEAD_EXHAUSTION": 0.065455,
+        "DEAD_COLD": 0.008178,
+        "DEAD_FALL": 0.000723,
+        "DEAD_STORM": 0.0,
+        "DEAD_EDEMA": 0.10856
+      }
+    }
+  ]
+}
