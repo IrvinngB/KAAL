@@ -1,27 +1,21 @@
-"""Simulador de partidas completas usando el motor Python real de MORS/KAAL.
+"""Simulador de partidas completas sobre el motor Python real de MORS/KAAL.
 
-Replica `GameService.new_game` + `GameService.process_turn` sin repositorio ni
-narrativa (que no afectan la mecánica), y juega con bots deterministas.
+Usa directamente `app.core.turn` (create_initial_state + resolve_turn): el
+mismo código que corre en la API, sin réplicas. El azar se inyecta:
 
-Sirve para dos cosas:
-  1. Línea base del benchmark (Python puro).
-  2. Referencia de paridad: con `deterministic_rng(seed)` el motor Python usa el
-     mismo PRNG (SplitMix64) que el port en Rust, así que ambos deben producir
-     exactamente las mismas partidas.
+  - `play_game(role, policy)`: con un `random.Random` (línea base del benchmark).
+  - `play_game_seeded(role, policy, seed)`: con SplitMix64, el mismo PRNG que
+    usa mors-core en Rust, así ambos motores deben jugar la misma partida.
 """
 from __future__ import annotations
 
 import bisect
 import itertools
 import random
-from contextlib import contextmanager
 
-from app.core import game_engine_process, next_weather, generate_forecast, compute_forecast_reliability
-from app.models.enums import ActionType, SessionStatus, WeatherState
+from app.core.turn import create_initial_state, resolve_turn
+from app.models.enums import ActionType, WeatherState
 from app.models.game_state import GameState
-from app.models.roles import RoleSpecialAbility
-from app.models.roles_registry import ROLES
-from app.services.event_service import roll_event
 
 MASK64 = (1 << 64) - 1
 MAX_TURNS = 200
@@ -61,107 +55,12 @@ class SplitMix64:
         return [population[bisect.bisect(cum_weights, self.random() * total, 0, hi)] for _ in range(k)]
 
 
-@contextmanager
-def deterministic_rng(seed: int):
-    """Reemplaza temporalmente las funciones del módulo `random` por SplitMix64."""
-    rng = SplitMix64(seed)
-    saved = {name: getattr(random, name) for name in ("random", "uniform", "choice", "choices")}
-    random.random = rng.random
-    random.uniform = rng.uniform
-    random.choice = rng.choice
-    random.choices = rng.choices
-    try:
-        yield rng
-    finally:
-        for name, fn in saved.items():
-            setattr(random, name, fn)
+def new_game(role_id: str, rng=None) -> GameState:
+    return create_initial_state(role_id, session_id="sim", rng=rng or random.Random())
 
 
-# ---------------------------------------------------------------------------
-# Réplica de GameService sin I/O ni narrativa
-# ---------------------------------------------------------------------------
-def _forecast_bonus(role_id: str) -> float:
-    if role_id in ROLES and ROLES[role_id].special_ability == RoleSpecialAbility.INVESTIGATOR_FORECAST:
-        return ROLES[role_id].ability_params.get("forecast_reliability_bonus", 0.0)
-    return 0.0
-
-
-def new_game(role_id: str) -> GameState:
-    state = GameState(session_id="sim", role=role_id)
-    if role_id in ROLES:
-        r = ROLES[role_id]
-        state.player.hp = max(0.0, min(100.0, state.player.hp + r.hp_delta))
-        state.player.stamina = max(0.0, min(100.0, state.player.stamina + r.stamina_delta))
-        state.player.willpower = max(0.0, min(100.0, state.player.willpower + r.willpower_delta))
-        for key, delta in r.starting_equipment.items():
-            current = getattr(state.consumables, key)
-            if isinstance(current, float):
-                setattr(state.consumables, key, min(100.0, current + delta))
-            else:
-                setattr(state.consumables, key, current + delta)
-    reliability = min(1.0, 1.0 + _forecast_bonus(role_id))
-    state.weather = WeatherState.CLEAR
-    state.weather_forecast = generate_forecast(WeatherState.CLEAR, reliability)
-    state.forecast_reliability = reliability
-    return state
-
-
-def _hp_mitigation(state: GameState) -> float:
-    if state.role in ROLES and ROLES[state.role].special_ability == RoleSpecialAbility.MEDICO_FREE_HEAL:
-        return ROLES[state.role].ability_params.get("hp_event_mitigation", 0.0)
-    return 0.0
-
-
-def play_turn(state: GameState, action: ActionType) -> GameState:
-    """Mismo flujo mecánico que GameService.process_turn."""
-    new_state, deltas, _ = game_engine_process(state, action)
-
-    if new_state.status.value == "ALIVE":
-        next_w = next_weather(WeatherState(new_state.weather))
-        reliability = compute_forecast_reliability(
-            new_state.player.altitude, new_state.turn % 24 >= 12, WeatherState(new_state.weather)
-        )
-        bonus = _forecast_bonus(new_state.role)
-        if bonus:
-            reliability = min(1.0, reliability + bonus)
-        new_state.weather_forecast = generate_forecast(next_w, reliability)
-        new_state.forecast_reliability = reliability
-        new_state.weather = next_w
-
-    event = roll_event(new_state, last_action=action.value)
-    if event:
-        mitigation = _hp_mitigation(new_state)
-        if event.get("hp_delta", 0) and mitigation > 0:
-            event["hp_delta"] = event["hp_delta"] * (1 - mitigation)
-        p, c = new_state.player, new_state.consumables
-        if event.get("hp_delta"):
-            p.hp = max(0.0, min(100.0, p.hp + event["hp_delta"]))
-        if event.get("stamina_delta"):
-            p.stamina = max(0.0, min(100.0, p.stamina + event["stamina_delta"]))
-        if event.get("temp_delta"):
-            p.body_temp = max(0.0, min(38.0, p.body_temp + event["temp_delta"]))
-        if event.get("willpower_delta"):
-            p.willpower = max(0.0, min(100.0, p.willpower + event["willpower_delta"]))
-        if event.get("oxygen_delta"):
-            c.oxygen_pct = max(0.0, min(100.0, c.oxygen_pct + event["oxygen_delta"]))
-        if event.get("rope_delta"):
-            c.rope_sections = max(0, c.rope_sections + event["rope_delta"])
-        if p.hp <= 0 and new_state.death_cause is None:
-            new_state.status = SessionStatus.DEAD
-            et = event.get("event_type", "")
-            if et == "PULMONARY_EDEMA":
-                new_state.death_cause = "DEAD_EDEMA"
-            elif et in ("TENT_COLLAPSE", "WIND_GUST"):
-                new_state.death_cause = "DEAD_STORM"
-            else:
-                new_state.death_cause = "DEAD_EXHAUSTION"
-        new_state.last_event_type = event.get("event_type")
-    else:
-        new_state.last_event_type = None
-
-    if new_state.player.hp <= 0 and new_state.status.value == "ALIVE":
-        new_state.status = SessionStatus.DEAD
-    return new_state
+def play_turn(state: GameState, action: ActionType, rng=None) -> GameState:
+    return resolve_turn(state, action, rng or random.Random()).new_state
 
 
 # ---------------------------------------------------------------------------
@@ -215,12 +114,14 @@ def policy_rush(s: GameState) -> ActionType:
 POLICY_FNS = {"balanced": policy_balanced, "rush": policy_rush}
 
 
-def play_game(role_id: str, policy: str) -> dict:
+def play_game(role_id: str, policy: str, rng=None) -> dict:
+    """Partida completa con un único generador (por defecto, random.Random)."""
+    rng = rng or random.Random()
     choose = POLICY_FNS[policy]
-    state = new_game(role_id)
+    state = new_game(role_id, rng)
     steps = 0
     while state.status.value == "ALIVE" and state.turn < MAX_TURNS and steps < MAX_TURNS * 3:
-        state = play_turn(state, choose(state))
+        state = play_turn(state, choose(state), rng)
         steps += 1
     status = state.status.value
     if status == "ALIVE":
@@ -245,5 +146,5 @@ def play_game(role_id: str, policy: str) -> dict:
 
 
 def play_game_seeded(role_id: str, policy: str, seed: int) -> dict:
-    with deterministic_rng(seed):
-        return play_game(role_id, policy)
+    """Partida con SplitMix64: debe coincidir con mors_core.play_game(role, policy, seed)."""
+    return play_game(role_id, policy, SplitMix64(seed))

@@ -12,7 +12,7 @@ mors_core = pytest.importorskip("mors_core")
 
 from bench.rust_adapter import MECHANIC_FIELDS, rust_play_turn  # noqa: E402
 from bench.sim_py import (  # noqa: E402
-    POLICIES, POLICY_FNS, ROLE_IDS, deterministic_rng, new_game, play_game_seeded, play_turn,
+    POLICIES, POLICY_FNS, ROLE_IDS, SplitMix64, new_game, play_game_seeded, play_turn,
 )
 
 SEEDS = range(400)
@@ -22,13 +22,11 @@ SEEDS = range(400)
 def test_turn_by_turn_through_pydantic_adapter(role: str) -> None:
     """Cada turno vía dict/Pydantic -> Rust da el mismo GameState que Python."""
     for game_seed in range(40):
-        with deterministic_rng(game_seed):
-            state = new_game(role)
+        state = new_game(role, SplitMix64(game_seed))
         while state.status.value == "ALIVE" and state.turn < 200:
             action = POLICY_FNS["balanced"](state)
             turn_seed = game_seed * 10_000 + state.turn
-            with deterministic_rng(turn_seed):
-                py_state = play_turn(state, action)
+            py_state = play_turn(state, action, SplitMix64(turn_seed))
             rs_state, _ = rust_play_turn(state, action.value, turn_seed)
             py = py_state.model_dump(include=MECHANIC_FIELDS, mode="json")
             rs = rs_state.model_dump(include=MECHANIC_FIELDS, mode="json")
