@@ -238,6 +238,9 @@ def generate_narrative(
     """
     altitude_tier = _get_altitude_tier(altitude)
     weather_cat = _get_weather_category(weather)
+    # Se calcula aquí porque el bloque anti-repetición ya lo usa (antes daba UnboundLocalError
+    # en cualquier turno con willpower < 50 y narrativa previa).
+    willpower_tier = _get_willpower_tier(altitude)
 
     # --- Anti-repetition: extract components from last narrative for exclusion ---
     _exclude_action: list[str] = []
@@ -337,7 +340,6 @@ def generate_narrative(
                     _exclude_action.append(tmpl)
 
     # --- Action narrative ---
-    willpower_tier = _get_willpower_tier(altitude)
     if willpower < 15:
         # DESPAIR: override with low willpower fragments (altitude-tiered)
         despair_pool = LOW_WILLPOWER_DESPAIR.get(willpower_tier, LOW_WILLPOWER_DESPAIR["low"]) if isinstance(LOW_WILLPOWER_DESPAIR, dict) else LOW_WILLPOWER_DESPAIR

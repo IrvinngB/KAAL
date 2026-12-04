@@ -1,0 +1,29 @@
+[package]
+name = "mors-core"
+version = "0.1.0"
+edition = "2021"
+description = "Motor de juego de MORS/KAAL portado a Rust (paridad 1:1 con mors-backend/app/core)"
+license = "MIT"
+
+[lib]
+name = "mors_core"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+
+[features]
+default = []
+python = ["dep:pyo3", "dep:pythonize"]
+
+[dependencies]
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+pyo3 = { version = "0.30", features = ["extension-module"], optional = true }
+pythonize = { version = "0.30", optional = true }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
