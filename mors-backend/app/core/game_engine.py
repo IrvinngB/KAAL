@@ -201,7 +201,15 @@ def _process_action(
     if role_mod is None:
         role_mod = RoleModifiers()
 
-    new_state = state.model_copy(deep=True)
+    # Copia equivalente a model_copy(deep=True) pero ~5× más barata: player y
+    # consumables solo tienen primitivos y narrative_log es una lista de str
+    # (inmutables). El deepcopy recorría todo el log en cada turno y su costo
+    # crecía con la partida.
+    new_state = state.model_copy(update={
+        "player": state.player.model_copy(),
+        "consumables": state.consumables.model_copy(),
+        "narrative_log": list(state.narrative_log),
+    })
     deltas = TurnDeltas()
     
     if action != ActionType.TOGGLE_OXYGEN:
