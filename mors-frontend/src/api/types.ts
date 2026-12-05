@@ -36,6 +36,17 @@ export interface PlayerStats {
   turns_above_8000: number
   entered_death_zone: boolean
   consecutive_aggressive_actions: number
+  /** Máximos del jugador: 100 + bonus del rol */
+  max_hp: number
+  max_stamina: number
+  max_willpower: number
+  entered_high_altitude: boolean
+}
+
+export interface ForecastSlot {
+  weather: WeatherState
+  /** 0..1 — baja cuanto más lejos está el turno */
+  reliability: number
 }
 
 
@@ -64,6 +75,44 @@ export interface GameState {
   updated_at: string
   role: string
   free_heal_used: boolean
+  /** Pronóstico de los próximos turnos (3, o 5 para el Investigador) */
+  forecast_window: ForecastSlot[]
+  /** HP que se perderán por hipoxia el próximo turno en las condiciones actuales */
+  hypoxia_per_turn: number
+  rng_step: number
+}
+
+/** Lo que el backend calcula para cada acción: la fuente de verdad de costos y riesgos */
+export interface ActionPreview {
+  available: boolean
+  reason: string | null
+  stamina_delta: number
+  hp_delta: number
+  hypoxia_delta: number
+  altitude_delta: number
+  fall_chance: number | null
+  fixed_ropes: boolean
+  ends_turn: boolean
+}
+
+export type ActionPreviews = Partial<Record<ActionType, ActionPreview>>
+
+export interface RoleCatalogEntry {
+  id: string
+  display_name: string
+  difficulty: 'Easy' | 'Medium' | 'Normal' | 'Hard'
+  description: string
+  max_hp: number
+  max_stamina: number
+  max_willpower: number
+  stamina_cost_multiplier: number
+  equipment: {
+    food_rations: number
+    gas_canisters: number
+    oxygen_tanks: number
+    rope_sections: number
+  }
+  ability: string
 }
 
 export interface TurnDeltas {
@@ -74,6 +123,8 @@ export interface TurnDeltas {
   altitude_delta: number
   oxygen_delta: number
   route_secured_delta: number
+  /** Parte de hp_delta causada por la hipoxia (≤ 0) */
+  hypoxia_delta: number
 }
 
 export interface TurnResult {
@@ -84,4 +135,5 @@ export interface TurnResult {
   epitaph: string | null
   warnings: string[]
   is_terminal: boolean
+  previews: ActionPreviews
 }

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
 import { useGameLoop } from '@/composables/useGameLoop'
+import { getRoles } from '@/api/game'
+import type { RoleCatalogEntry } from '@/api/types'
 
 const router = useRouter()
 const game = useGameStore()
@@ -11,81 +14,51 @@ interface RoleCard {
   id: string
   name: string
   difficulty: string
-  hp_delta: number
-  stamina_delta: number
-  willpower_delta: number
+  max_hp: number
+  max_stamina: number
+  max_willpower: number
   stamina_cost_multiplier: number
   equipment: string[]
   ability: string
   description: string
 }
 
-const roles: RoleCard[] = [
-  {
-    id: 'sherpa',
-    name: 'Sherpa',
-    difficulty: 'Easy',
-    hp_delta: 5,
-    stamina_delta: 15,
-    willpower_delta: -5,
-    stamina_cost_multiplier: 0.85,
-    equipment: ['5 Cuerdas', '3 Tanques O₂', '10 Raciones', '5 Gas'],
-    ability: 'Resistencia a caídas (×0.7 probabilidad)',
-    description: 'Guía de montaña experimentado. Más eficiente físicamente, pero con menor fuerza de voluntad.',
-  },
-  {
-    id: 'clasico',
-    name: 'Alpinista Clásico',
-    difficulty: 'Hard',
-    hp_delta: 5,
-    stamina_delta: 5,
-    willpower_delta: 5,
-    stamina_cost_multiplier: 1.10,
-    equipment: ['1 Cuerda', '0 Tanques O₂', '8 Raciones', '3 Gas'],
-    ability: 'Ninguna — desafío puro',
-    description: 'El purista. Buenos stats en todo, pero sin red de seguridad ni habilidad especial.',
-  },
-  {
-    id: 'investigador',
-    name: 'Investigador',
-    difficulty: 'Medium',
-    hp_delta: -5,
-    stamina_delta: -5,
-    willpower_delta: 15,
-    stamina_cost_multiplier: 1.0,
-    equipment: ['3 Cuerdas', '4 Tanques O₂', '10 Raciones', '5 Gas'],
-    ability: 'Bonus de pronóstico (+0.25 confiabilidad)',
-    description: 'Científico de altura. Entiende el clima mejor que nadie. Leve penalización física.',
-  },
-  {
-    id: 'tecnico',
-    name: 'Escalador Técnico',
-    difficulty: 'Normal',
-    hp_delta: 0,
-    stamina_delta: 0,
-    willpower_delta: 0,
-    stamina_cost_multiplier: 0.95,
-    equipment: ['5 Cuerdas', '3 Tanques O₂', '10 Raciones', '6 Gas'],
-    ability: 'Descuento de altitud (≥7000m, ×0.90 stamina)',
-    description: 'Especialista en terreno vertical. Equipado para lo técnico, más eficiente en altura.',
-  },
-  {
-    id: 'medico',
-    name: 'Médico de Expedición',
-    difficulty: 'Medium',
-    hp_delta: -5,
-    stamina_delta: -10,
-    willpower_delta: 15,
-    stamina_cost_multiplier: 1.0,
-    equipment: ['3 Cuerdas', '4 Tanques O₂', '12 Raciones', '5 Gas'],
-    ability: 'Curación gratuita (+15HP una vez) + mitigación de daño (×0.80)',
-    description: 'Doctor de montaña. Sabe mantenerse vivo cuando el cuerpo falla.',
-  },
-]
+// Los roles salen del backend (balance.toml): máximos, equipo y habilidad reales.
+const roles = ref<RoleCard[]>([])
+const loadError = ref<string | null>(null)
+
+function toCard(r: RoleCatalogEntry): RoleCard {
+  const e = r.equipment
+  return {
+    id: r.id,
+    name: r.display_name,
+    difficulty: r.difficulty,
+    max_hp: r.max_hp,
+    max_stamina: r.max_stamina,
+    max_willpower: r.max_willpower,
+    stamina_cost_multiplier: r.stamina_cost_multiplier,
+    equipment: [
+      `${e.rope_sections} Cuerda${e.rope_sections === 1 ? '' : 's'}`,
+      `${e.oxygen_tanks} Tanque${e.oxygen_tanks === 1 ? '' : 's'} O₂`,
+      `${e.food_rations} Raciones`,
+      `${e.gas_canisters} Gas`,
+    ],
+    ability: r.ability,
+    description: r.description,
+  }
+}
+
+onMounted(async () => {
+  try {
+    roles.value = (await getRoles()).map(toCard)
+  } catch (e) {
+    loadError.value = e instanceof Error ? e.message : 'No se pudieron cargar los roles'
+  }
+})
 
 const difficultyColor: Record<string, string> = {
   Easy: 'bg-success/20 text-success border-success/30',
-  Normal: 'bg-mors/20 text-mors border-mors/30',
+  Normal: 'bg-glacier/20 text-glacier border-glacier/30',
   Medium: 'bg-warning/20 text-warning border-warning/30',
   Hard: 'bg-danger/20 text-danger border-danger/30',
 }
@@ -99,8 +72,10 @@ function onBack() {
   router.push('/')
 }
 
-function formatDelta(value: number): string {
-  return value > 0 ? `+${value}` : `${value}`
+function maxClass(value: number): string {
+  if (value > 100) return 'text-success'
+  if (value < 100) return 'text-danger'
+  return 'text-snow'
 }
 
 function formatCostMult(mult: number): string {
@@ -128,6 +103,8 @@ function formatCostMult(mult: number): string {
         </p>
       </div>
 
+      <p v-if="loadError" class="text-center text-danger text-sm mb-4">{{ loadError }}</p>
+
       <!-- Role Cards Grid -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mb-8">
         <div
@@ -149,34 +126,18 @@ function formatCostMult(mult: number): string {
           <!-- Description -->
           <p class="text-ice/60 text-[11px] leading-relaxed">{{ role.description }}</p>
 
-          <!-- Stat Deltas - clean list layout -->
+          <!-- Máximos: el bonus del rol sube (o baja) el tope de cada stat -->
           <div class="flex flex-col gap-1.5">
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-ice/40 uppercase tracking-wider text-[10px]">HP</span>
-              <span
-                class="font-bold text-sm"
-                :class="role.hp_delta >= 0 ? 'text-success' : 'text-danger'"
-              >
-                {{ formatDelta(role.hp_delta) }}
-              </span>
-            </div>
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-ice/40 uppercase tracking-wider text-[10px]">Stamina</span>
-              <span
-                class="font-bold text-sm"
-                :class="role.stamina_delta >= 0 ? 'text-success' : 'text-danger'"
-              >
-                {{ formatDelta(role.stamina_delta) }}
-              </span>
-            </div>
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-ice/40 uppercase tracking-wider text-[10px]">Willpower</span>
-              <span
-                class="font-bold text-sm"
-                :class="role.willpower_delta >= 0 ? 'text-success' : 'text-danger'"
-              >
-                {{ formatDelta(role.willpower_delta) }}
-              </span>
+            <div v-for="stat in [
+                { label: 'HP máx', value: role.max_hp },
+                { label: 'Stamina máx', value: role.max_stamina },
+                { label: 'Voluntad máx', value: role.max_willpower },
+              ]"
+              :key="stat.label"
+              class="flex items-center justify-between text-xs"
+            >
+              <span class="text-ice/40 uppercase tracking-wider text-[10px]">{{ stat.label }}</span>
+              <span class="font-bold text-sm font-mono" :class="maxClass(stat.value)">{{ stat.value }}</span>
             </div>
           </div>
 
