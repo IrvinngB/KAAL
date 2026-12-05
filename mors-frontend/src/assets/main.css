@@ -1,19 +1,36 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
+/* Tipografías alojadas con el juego (sin depender de Google Fonts) */
+@import "@fontsource/big-shoulders-display/latin-800";
+@import "@fontsource/big-shoulders-display/latin-900";
+@import "@fontsource/ibm-plex-mono/latin-400";
+@import "@fontsource/ibm-plex-mono/latin-500";
+@import "@fontsource/ibm-plex-mono/latin-600";
+@import "@fontsource/ibm-plex-sans/latin-400";
+@import "@fontsource/ibm-plex-sans/latin-400-italic";
+@import "@fontsource/ibm-plex-sans/latin-500";
+@import "@fontsource/ibm-plex-sans/latin-600";
 @import "tailwindcss";
 
 @theme {
-  --color-snow: #f0f4f8;
-  --color-ice: #c8d6e5;
-  --color-glacier: #74b9ff;
-  --color-peak: #2d3436;
-  --color-danger: #e74c3c;
-  --color-warning: #f39c12;
-  --color-success: #27ae60;
-  --color-mors: #0a0a14;
-  --color-death-zone: #c0392b;
-  --color-abyss: #050508;
-  --color-frost: #a8d8ea;
-  --color-storm: #636e72;
+  /* KAAL — identidad "expedición técnica". Paleta del logo Capucha (oct 2026). */
+  --color-abyss: #06090C;        /* fondo */
+  --color-mors: #0C1217;         /* superficie de paneles */
+  --color-peak: #151D25;         /* superficie elevada */
+  --color-line: #1F2A33;         /* bordes y divisores */
+  --color-snow: #EAF0F4;         /* texto principal */
+  --color-ice: #A9B8C4;          /* texto secundario */
+  --color-signal: #FF6B2C;       /* naranja expedición: acento de marca y acción principal */
+  --color-signal-dark: #E8551C;
+  --color-glacier: #5CC8FF;      /* oxígeno, información, frío */
+  --color-frost: #A8D8EA;
+  --color-warning: #FFC53D;      /* stamina, precaución (ámbar, no se confunde con el naranja) */
+  --color-danger: #F2495C;       /* HP, peligro */
+  --color-death-zone: #B3122E;
+  --color-success: #3DD68C;
+  --color-storm: #5B6B78;
+
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
 }
 
 /* Base styles */
@@ -24,8 +41,8 @@ html, body, #app {
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background-color: var(--color-mors);
+  font-family: var(--font-sans);
+  background-color: var(--color-abyss);
   color: var(--color-snow);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -79,16 +96,20 @@ body {
 }
 
 /* Glass morphism utility */
+/* Paneles: superficies sólidas tipo instrumental (antes vidrio esmerilado) */
 .glass {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--color-mors) 94%, transparent);
+  border: 1px solid var(--color-line);
 }
 
 .glass-strong {
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--color-peak);
+  border: 1px solid var(--color-line);
+}
+
+/* Etiqueta de sección tipo instrumental: "VITALES", "CLIMA"… */
+.glass h2, .glass-strong h2, .card h2 {
+  font-family: var(--font-mono);
 }
 
 /* Button system */
@@ -97,50 +118,53 @@ body {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.625rem 1.25rem;
-  border-radius: 0.5rem;
-  border: 1px solid rgba(116, 185, 255, 0.3);
-  background: rgba(116, 185, 255, 0.08);
-  color: var(--color-glacier);
+  padding: 0.75rem 1.25rem;
+  border-radius: 6px;
+  border: 1px solid var(--color-signal);
+  background: var(--color-signal);
+  color: var(--color-abyss);
+  font-family: var(--font-mono);
   font-weight: 600;
-  transition: all 0.2s ease;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: background 0.15s ease, transform 0.1s ease;
   cursor: pointer;
 }
-
 .btn-primary:hover {
-  border-color: rgba(116, 185, 255, 0.5);
-  background: rgba(116, 185, 255, 0.15);
-  box-shadow: 0 0 20px rgba(116, 185, 255, 0.1);
+  background: var(--color-signal-dark);
+  border-color: var(--color-signal-dark);
 }
-
+.btn-primary:focus-visible, .btn-secondary:focus-visible, .btn-danger:focus-visible {
+  outline: 2px solid var(--color-snow);
+  outline-offset: 2px;
+}
 .btn-primary:active {
-  transform: scale(0.97);
+  transform: translateY(1px);
 }
-
 .btn-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.625rem 1.25rem;
-  border-radius: 0.5rem;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--color-ice);
+  padding: 0.75rem 1.25rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--color-snow) 22%, transparent);
+  background: transparent;
+  color: var(--color-snow);
+  font-family: var(--font-mono);
   font-weight: 500;
-  transition: all 0.2s ease;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
   cursor: pointer;
 }
-
 .btn-secondary:hover {
-  border-color: rgba(255, 255, 255, 0.2);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: color-mix(in srgb, var(--color-snow) 45%, transparent);
+  background: color-mix(in srgb, var(--color-snow) 5%, transparent);
 }
-
 .btn-secondary:active {
-  transform: scale(0.97);
+  transform: translateY(1px);
 }
-
 .btn-danger {
   display: inline-flex;
   align-items: center;
@@ -148,8 +172,8 @@ body {
   gap: 0.5rem;
   padding: 0.625rem 1.25rem;
   border-radius: 0.5rem;
-  border: 1px solid rgba(231, 76, 60, 0.3);
-  background: rgba(231, 76, 60, 0.08);
+  border: 1px solid rgba(242, 73, 92, 0.3);
+  background: rgba(242, 73, 92, 0.08);
   color: var(--color-danger);
   font-weight: 600;
   transition: all 0.2s ease;
@@ -157,9 +181,9 @@ body {
 }
 
 .btn-danger:hover {
-  border-color: rgba(231, 76, 60, 0.5);
-  background: rgba(231, 76, 60, 0.15);
-  box-shadow: 0 0 20px rgba(231, 76, 60, 0.1);
+  border-color: rgba(242, 73, 92, 0.5);
+  background: rgba(242, 73, 92, 0.15);
+  box-shadow: 0 0 20px rgba(242, 73, 92, 0.1);
 }
 
 .btn-danger:active {
@@ -168,24 +192,23 @@ body {
 
 /* Card utility */
 .card {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--color-mors);
+  border: 1px solid var(--color-line);
   border-radius: 0.75rem;
   padding: 1.25rem;
 }
 
 /* Stat bar glow effects */
 .stat-bar-glow-danger {
-  box-shadow: 0 0 8px rgba(231, 76, 60, 0.3), inset 0 0 4px rgba(231, 76, 60, 0.1);
+  box-shadow: 0 0 8px rgba(242, 73, 92, 0.3), inset 0 0 4px rgba(242, 73, 92, 0.1);
 }
 
 .stat-bar-glow-warning {
-  box-shadow: 0 0 8px rgba(243, 156, 18, 0.3), inset 0 0 4px rgba(243, 156, 18, 0.1);
+  box-shadow: 0 0 8px rgba(255, 197, 61, 0.3), inset 0 0 4px rgba(255, 197, 61, 0.1);
 }
 
 .stat-bar-glow-glacier {
-  box-shadow: 0 0 8px rgba(116, 185, 255, 0.3), inset 0 0 4px rgba(116, 185, 255, 0.1);
+  box-shadow: 0 0 8px rgba(92, 200, 255, 0.3), inset 0 0 4px rgba(92, 200, 255, 0.1);
 }
 
 /* Death zone: subtle red pulsing inset shadow */
@@ -236,7 +259,7 @@ body {
 
 /* Text shadow for despair state */
 .text-shadow-danger {
-  text-shadow: 0 0 8px rgba(231, 76, 60, 0.3);
+  text-shadow: 0 0 8px rgba(242, 73, 92, 0.3);
 }
 
 /* Whiteout blur filter */
@@ -246,8 +269,8 @@ body {
 
 /* StatsPanel death zone pulsing border */
 @keyframes stats-death-pulse {
-  0%, 100% { border-color: rgba(231, 76, 60, 0.15); }
-  50% { border-color: rgba(231, 76, 60, 0.5); }
+  0%, 100% { border-color: rgba(242, 73, 92, 0.15); }
+  50% { border-color: rgba(242, 73, 92, 0.5); }
 }
 
 .stats-death-zone {
