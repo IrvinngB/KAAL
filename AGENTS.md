@@ -77,6 +77,8 @@ PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/balance_lab.py --set
 - **API client:** `src/api/game.ts` — fetch wrapper, assume BE en `http://localhost:8000`
 - **Tipos:** `src/api/types.ts` — todos los tipos TypeScript del dominio
 
+- **K2 en 3D:** `components/terrain/K2Mountain.vue` + `three/k2Scene.ts` (three.js cargado de forma diferida). Relieve real Copernicus en `public/terrain/k2.bin`; detalles en `docs/terreno-3d.md`. Lo usan `MainMenu` (fondo) y `hud/AltitudeIndicator` (posición del escalador).
+
 ### Contracto clave: Deltas y previews
 
 El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para animaciones. No recalcular valores en el frontend — usar lo que devuelve el server.

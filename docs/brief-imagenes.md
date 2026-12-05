@@ -13,7 +13,10 @@ Todas van en `mors-frontend/public/images/` con el nombre indicado. El código y
 
 ---
 
-## 1. `menu-k2.jpg` — fondo del menú principal (prioridad alta)
+## 1. `menu-k2.jpg` — respaldo del menú (prioridad baja)
+
+> El menú ahora usa el **K2 en 3D con relieve real** (ver `docs/terreno-3d.md`). Esta foto solo aparece si el navegador no tiene WebGL. Conseguila al final, o nunca.
+
 
 - **Tamaño:** 2560 × 1440.
 - **Qué:** el K2 entero, reconocible por su pirámide, a la hora azul o justo antes del amanecer. Vista desde el sureste (glaciar Baltoro / Concordia), la clásica.
@@ -59,12 +62,12 @@ Cinco archivos cuadrados de 800 × 800: `rol-sherpa.jpg`, `rol-clasico.jpg`, `ro
 
 ## 5. Tarjeta para compartir `og-kaal.jpg` (lo hago yo)
 
-1200 × 630 para enlaces en WhatsApp o redes. La compongo con el logo y `menu-k2.jpg` cuando esté esa foto; no hace falta conseguirla.
+1200 × 630 para enlaces en WhatsApp o redes. La compongo con el logo y una captura del K2 en 3D; no hace falta conseguir nada.
 
 ---
 
 ## Orden recomendado
 
-1. `menu-k2.jpg` (+ móvil): es lo primero que se ve.
-2. `summit.jpg` y `gameover.jpg`: cierran la partida.
-3. Retratos de rol, si querés darle más personalidad a la selección.
+1. `summit.jpg` y `gameover.jpg`: cierran la partida.
+2. Retratos de rol, si querés darle más personalidad a la selección.
+3. `menu-k2.jpg` (+ móvil): solo respaldo sin WebGL.

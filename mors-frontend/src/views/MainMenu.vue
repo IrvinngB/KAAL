@@ -3,13 +3,27 @@ import { useGameStore } from '@/stores/gameStore'
 import { useGameLoop } from '@/composables/useGameLoop'
 import { useRouter } from 'vue-router'
 import KaalSymbol from '@/components/brand/KaalSymbol.vue'
+import K2Mountain from '@/components/terrain/K2Mountain.vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 const game = useGameStore()
 const { startOrResume } = useGameLoop()
 const router = useRouter()
 
-// Foto de fondo (ver docs/brief-imagenes.md → "menu-k2"). Si no existe, queda el fondo liso.
+// Respaldo si no hay WebGL: foto (docs/brief-imagenes.md → "menu-k2") o fondo liso.
 const heroImage = '/images/menu-k2.jpg'
+
+// En pantallas anchas la montaña se corre a la derecha para dejarle la izquierda al texto.
+const shift = ref(0)
+function updateShift() {
+  const w = window.innerWidth
+  shift.value = w >= 1024 ? 0.22 : w >= 640 ? 0.12 : 0
+}
+onMounted(() => {
+  updateShift()
+  window.addEventListener('resize', updateShift)
+})
+onBeforeUnmount(() => window.removeEventListener('resize', updateShift))
 
 // Nieve: posiciones fijas por partícula (no se recalculan en cada render)
 const flakes = Array.from({ length: 36 }, () => ({
@@ -32,14 +46,19 @@ async function onContinue() {
 
 <template>
   <div class="relative min-h-screen overflow-hidden bg-abyss text-snow">
-    <!-- Foto del K2 + velo para que el texto siempre se lea -->
-    <div
-      class="absolute inset-0 bg-cover bg-[position:70%_center]"
-      :style="{ backgroundImage: `url(${heroImage})` }"
-      aria-hidden="true"
-    />
-    <div class="absolute inset-0 bg-gradient-to-r from-abyss via-abyss/90 to-abyss/40" aria-hidden="true" />
-    <div class="absolute inset-0 bg-gradient-to-t from-abyss via-transparent to-abyss/60" aria-hidden="true" />
+    <!-- K2 en 3D (relieve real) + velo para que el texto siempre se lea -->
+    <div class="absolute inset-0 max-sm:top-[18vh] max-sm:opacity-60" aria-hidden="true">
+      <K2Mountain variant="hero" :shift="shift" :labels="shift > 0" label="Relieve 3D del K2 con la ruta Abruzzi">
+        <template #fallback>
+          <div
+            class="absolute inset-0 bg-cover bg-[position:70%_center]"
+            :style="{ backgroundImage: `url(${heroImage})` }"
+          />
+        </template>
+      </K2Mountain>
+    </div>
+    <div class="absolute inset-0 pointer-events-none bg-gradient-to-r from-abyss via-abyss/60 via-35% to-transparent" aria-hidden="true" />
+    <div class="absolute inset-0 pointer-events-none bg-gradient-to-t from-abyss via-transparent via-30% to-abyss/50" aria-hidden="true" />
 
     <!-- Nieve -->
     <div class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
@@ -110,6 +129,9 @@ async function onContinue() {
           <span class="hidden sm:inline text-danger/90">8000 m · Zona de la muerte</span>
           <span class="text-snow">8611 m</span>
         </div>
+        <p class="normal-case tracking-normal text-[10px] text-ice/50">
+          Relieve: Copernicus DEM GLO-30 © DLR e.V. / Airbus DS, provisto por la UE y la ESA.
+        </p>
       </footer>
     </main>
   </div>
