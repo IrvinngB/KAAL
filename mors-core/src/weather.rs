@@ -1,6 +1,7 @@
 //! Port de `app/core/markov_weather.py`. Probabilidades en `Balance`.
 
 use crate::balance::Balance;
+use crate::model::ForecastSlot;
 use crate::model::WeatherState::{self, *};
 use crate::rng::SplitMix64;
 
@@ -21,6 +22,22 @@ pub fn generate_forecast(real_next: WeatherState, reliability: f64, rng: &mut Sp
         }
     }
     others[rng.choice_idx(4)]
+}
+
+/// Pronóstico ruidoso de cada turno de la cola real (la fiabilidad cae con la distancia).
+pub fn build_forecast_window(
+    queue: &[WeatherState],
+    base_reliability: f64,
+    rng: &mut SplitMix64,
+    cfg: &Balance,
+    out: &mut Vec<ForecastSlot>,
+) {
+    out.clear();
+    let mut reliability = base_reliability;
+    for &real in queue {
+        out.push(ForecastSlot { weather: generate_forecast(real, reliability, rng), reliability });
+        reliability *= cfg.forecast.reliability_decay;
+    }
 }
 
 pub fn compute_forecast_reliability(altitude: f64, is_night: bool, current: WeatherState, cfg: &Balance) -> f64 {

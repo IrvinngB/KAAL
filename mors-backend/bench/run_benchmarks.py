@@ -21,7 +21,7 @@ from pathlib import Path
 
 import mors_core
 
-from bench.rust_adapter import MECHANIC_FIELDS, rust_play_turn, rust_turn_dict
+from bench.rust_adapter import MECHANIC_FIELDS, _mechanics, rust_play_turn, rust_turn_dict
 from app.core.turn import resolve_turn
 from bench.sim_py import POLICY_FNS, ROLE_IDS, new_game, play_game, play_turn
 
@@ -56,7 +56,7 @@ def sample_states(n: int = 300):
 
 def bench_single_turn() -> dict:
     items = sample_states()
-    dict_items = [(s.model_dump(include=MECHANIC_FIELDS), a.value) for s, a in items]
+    dict_items = [(_mechanics(s), a.value) for s, a in items]
 
     # Igual que en producción: resolve_turn deriva el azar de (seed, rng_step)
     py = ns_per_call(lambda it: resolve_turn(it[0], it[1]), items)

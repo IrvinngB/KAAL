@@ -50,11 +50,23 @@ from app import balance  # noqa: E402
 
 VARIANT_CHANGES = {
     "stamina": {"base_cost": 14.5},
-    "actions": {"fall": {"base_chance": 0.09}, "camp": {"recovery_clear": 33.0, "recovery_without_food_mult": 0.7}},
+    "actions": {
+        "fall": {"base_chance": 0.09, "fixed_rope_mult": 0.3},
+        "camp": {"recovery_clear": 33.0, "recovery_without_food_mult": 0.7},
+        "secure_route": {"route_turns": 3},
+        "advance_aggressive": {"fixed_rope_stamina_mult": 0.7},
+    },
     "hypoxia": {"hp_per_turn_high": 2.2, "hp_per_turn_death_zone": 4.5, "oxygen_factor": 0.6},
     "events": {"base_chance": 0.22, "weights": {"death_zone": {"PULMONARY_EDEMA": 0.25}}},
-    "weather": {"transitions": {"CLEAR": [0.5, 0.3, 0.1, 0.07, 0.03]}},
-    "roles": {"medico": {"ability_params": {"free_heal_amount": 30, "hp_event_mitigation": 0.1}}},
+    "weather": {
+        "transitions": {"CLEAR": [0.5, 0.3, 0.1, 0.07, 0.03]},
+        "forecast": {"window": 4, "reliability_decay": 0.7},
+    },
+    "roles": {
+        "medico": {"ability_params": {"free_heal_amount": 30, "hp_event_mitigation": 0.1}},
+        "sherpa": {"stamina_delta": 25, "hp_delta": -10},
+        "investigador": {"ability_params": {"forecast_reliability_bonus": 0.1, "forecast_window_bonus": 3}},
+    },
     "start": {"food_rations": 6},
 }
 

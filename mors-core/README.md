@@ -93,6 +93,28 @@ La paridad también se prueba **con un balance modificado** (6 secciones cambiad
 3. **Los bonus positivos de los roles no hacen nada**: +5 HP, +15 stamina o +15 voluntad se recortan a 100 al empezar.
 4. **Jugar descuidado ya no alcanza** (`balanced` ≈ 1–4 %). La hipoxia castiga esperar en altura, y el juego tiene que enseñárselo al jugador (UI/narrativa).
 
+## Mecánicas de profundidad (dic 2026, segunda ronda)
+
+Se atacaron los hallazgos de la calibración anterior:
+
+| Problema | Solución | Resultado medido (bot experto) |
+|---|---|---|
+| Bonus de rol inútiles (se recortaban a 100) | Suben/bajan el **máximo** de cada stat | Sherpa con 115 de stamina, Médico con 90, etc. |
+| Avanzar agresivo y asegurar ruta dominadas | **Combo cuerda fija**: tras asegurar, el agresivo tiene caída ×0,1 y cuesta ×0,6 | Se usan en el 16–19 % de las acciones (5 % el Clásico, que tiene una sola cuerda) y suben la tasa media de 41 a 53 % antes de recalibrar |
+| La hipoxia mataba sin avisar | Narrativa siempre, avisos, HUD y vista previa por acción | — (UX) |
+| El pronóstico no servía | **Ventana de 3 turnos** (5 el Investigador) con cola de clima real oculta | **Sigue sin aportar** (±0,5 pts), ver abajo |
+
+Hipoxia recalibrada a 4,9 / 9,7 HP por turno, y roles dentro de bandas de eficiencia que respetan su identidad (Sherpa ×0,84 < Técnico ×0,87 < Investigador ×0,96 < Médico ×0,97 < Clásico ×1,13). Validación con 1M partidas por rol: **59,9 · 45,4 · 34,5 · 35,1 · 20,1 %**.
+
+### Por qué el pronóstico todavía no aporta
+
+Se probaron ventanas de 1 a 5 turnos, tolerancia a turnos malos, esperar bajo 7000 u 8000 m, clima "de frentes" (menos persistente, tormentas en racha), frío y costo de stamina en tormenta, y un multiplicador de hipoxia por mal clima (`hypoxia.bad_weather_mult`, hasta ×4). En ningún caso el bot ganó más de 0,5 pts usando el pronóstico, ni siquiera con información perfecta (Investigador):
+
+- **El ataque desde 7000 m dura ~8 turnos**, más que cualquier ventana, y una tormenta en el medio solo cuesta algo de stamina.
+- **Dentro de la zona de la muerte el pronóstico es el menos fiable** (65–85 %), y el clima actual predice casi igual de bien.
+
+Hacer que el pronóstico importe requiere una decisión de diseño estructural (p. ej., ventanas de cumbre anunciadas con días de anticipación, o eventos pronosticables), no solo números. `bad_weather_mult` queda en 1,0 (neutral) para usarlo en esa iteración.
+
 ## Cómo se garantiza la paridad
 
 Python y Rust usan el mismo PRNG (SplitMix64). En los tests, el motor Python recibe esa implementación como `rng` (el motor acepta cualquier objeto con la interfaz de `random`), y en Rust se respetan el orden de las operaciones de punto flotante, el `bisect` de `random.choices` y la suma compensada (Neumaier) que usa `sum()` desde Python 3.12. Resultado: **4.000 partidas (5 roles × 2 bots × 400 semillas) idénticas** y **todos los turnos de 200 partidas idénticos** pasando por el adaptador Pydantic.

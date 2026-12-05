@@ -112,6 +112,7 @@ class HypoxiaCfg(_Section):
     hp_per_turn_high: float = Field(ge=0)
     hp_per_turn_death_zone: float = Field(ge=0)
     oxygen_factor: float = Field(ge=0)
+    bad_weather_mult: float = Field(ge=0)
 
 
 class PassiveCfg(_Section):
@@ -124,14 +125,14 @@ class AdvanceCfg(_Section):
     stamina_mult: float
     blocked_stamina: float
     blocked_willpower: float
+    fixed_rope_stamina_mult: float = 1.0
 
 
 class FallCfg(_Section):
     base_chance: float
     exhaustion_factor: float
     consecutive_penalty: float
-    rope_reduction_per_turn: float
-    rope_reduction_max: float
+    fixed_rope_mult: float = Field(ge=0)
     damage_min: float
     damage_range: float
 
@@ -191,6 +192,8 @@ class ActionsCfg(_Section):
 
 
 class ForecastCfg(_Section):
+    window: int = Field(ge=1, le=10)
+    reliability_decay: float = Field(gt=0, le=1)
     penalty_death_zone: float
     penalty_high: float
     penalty_night: float

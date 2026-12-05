@@ -56,6 +56,7 @@ MOUNTAINEERING_QUOTES = general.MOUNTAINEERING_QUOTES
 NEPALI_PHRASES = general.NEPALI_PHRASES
 POST_EVENT_OVERRIDES = general.POST_EVENT_OVERRIDES
 NIGHT_FLAVOR = general.NIGHT_FLAVOR
+HYPOXIA = general.HYPOXIA
 SUMMIT_CONDITIONS = general.SUMMIT_CONDITIONS
 
 # Role-specific epitaph suffixes mapping
@@ -225,6 +226,7 @@ def generate_narrative(
     last_event_type: str | None = None,
     turn: int = 0,
     last_narrative: str | None = None,
+    oxygen_flowing: bool = False,
 ) -> str:
     """Generate composed contextual narrative for a turn.
     
@@ -404,6 +406,14 @@ def generate_narrative(
     if delta_parts and random.random() < 0.6:
         delta_text = _apply_willpower_voice(" ".join(delta_parts), willpower)
         action_text = action_text + " " + delta_text
+
+    # --- Hipoxia: SIEMPRE visible cuando la altura cobra HP ---
+    hypoxia_hp = -deltas.get("hypoxia_delta", 0)
+    if hypoxia_hp > 0:
+        tier = "death_zone" if altitude_tier == "death_zone" else "high"
+        key = f"{tier}_oxygen" if oxygen_flowing else tier
+        hp_txt = f"{hypoxia_hp:g}"
+        action_text = action_text + " " + _select_from_list(HYPOXIA[key]).format(hp=hp_txt)
 
     # --- Contextual suffix ---
     if willpower < 20:

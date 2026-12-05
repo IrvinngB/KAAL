@@ -108,6 +108,15 @@ mod python {
             causes.set_item(*name, n)?;
         }
         d.set_item("death_causes", causes)?;
+        let actions = PyDict::new(py);
+        let names = [
+            "ADVANCE_NORMAL", "ADVANCE_AGGRESSIVE", "SECURE_ROUTE", "CAMP", "USE_OXYGEN",
+            "EAT", "DESCEND", "REST", "USE_FREE_HEAL", "TOGGLE_OXYGEN",
+        ];
+        for (name, n) in names.iter().zip(r.action_counts) {
+            actions.set_item(*name, n)?;
+        }
+        d.set_item("action_counts", actions)?;
         Ok(d)
     }
 

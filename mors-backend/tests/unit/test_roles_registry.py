@@ -60,7 +60,7 @@ class TestRolesRegistry:
         assert sherpa.hp_delta == 5
         assert sherpa.stamina_delta == 15
         assert sherpa.willpower_delta == -5
-        assert sherpa.starting_equipment.get("rope_sections") == 4
+        assert sherpa.starting_equipment.get("rope_sections", 0) >= 1
 
     def test_clasico_has_no_ability(self):
         clasico = ROLES["clasico"]

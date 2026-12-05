@@ -739,3 +739,28 @@ SUMMIT_CONDITIONS = {
     "exhausted": "Llegaste arrastrándote. Cada músculo gritaba que no, pero la cima te escupió al final.",
     "miracle": "No deberías haber llegado. Y sin embargo, aquí estás.",
 }
+
+# =============================================================================
+# HIPOXIA — se muestra SIEMPRE que la altura cobra HP: el jugador tiene que
+# entender que quedarse quieto arriba lo mata. {hp} = HP perdidos este turno.
+# =============================================================================
+HYPOXIA = {
+    "high": [
+        "El aire no alcanza. Cada respiración rinde menos que la anterior (−{hp} HP por la altura).",
+        "La altura cobra su peaje: te late la cabeza y los dedos no responden (−{hp} HP). Quedarte quieto acá no te salva.",
+        "Respirás rápido y aun así te falta. Sobre los 7000 m el cuerpo se gasta solo (−{hp} HP).",
+    ],
+    "high_oxygen": [
+        "El oxígeno embotellado amortigua la altura, pero no la detiene (−{hp} HP).",
+        "La máscara silba con cada inhalación. Ayuda, pero el cuerpo igual se desgasta (−{hp} HP).",
+    ],
+    "death_zone": [
+        "Zona de la muerte: el cuerpo se está apagando por dentro (−{hp} HP). Cada turno acá es un turno menos.",
+        "El cerebro pide oxígeno que no existe. No hay descanso posible a esta altura (−{hp} HP).",
+        "Sentís cómo la montaña te consume célula por célula (−{hp} HP). Subí o bajá, pero no te quedes.",
+    ],
+    "death_zone_oxygen": [
+        "Incluso con oxígeno, la zona de la muerte te drena (−{hp} HP). El tanque compra tiempo, no lo regala.",
+        "El regulador te da aire, pero a esta altura el cuerpo igual se rompe (−{hp} HP).",
+    ],
+}
