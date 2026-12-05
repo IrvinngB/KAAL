@@ -79,6 +79,7 @@ class RoleModifiers:
     altitude_stamina_discount: float = 1.0
     free_heal_amount: int = 0
     forecast_reliability_bonus: float = 0.0
+    forecast_window_bonus: int = 0
     hp_event_mitigation: float = 0.0
 
 
@@ -207,6 +208,45 @@ def _eat_stamina_recovery(altitude: float) -> float:
     return E.recovery_low
 
 
+def has_fixed_ropes(state: GameState) -> bool:
+    """Hay cuerdas fijas activas (asegurar ruta las deja por unos turnos)."""
+    return state.route_secured > 0
+
+
+def aggressive_fall_chance(
+    stamina: float,
+    max_stamina: float,
+    consecutive: int,
+    weather_mod: float,
+    fixed_ropes: bool,
+    fall_chance_multiplier: float = 1.0,
+) -> float:
+    """Probabilidad de caída de un avance agresivo. `consecutive` ya incluye este avance."""
+    F = balance.CURRENT.actions.fall
+    tiredness = max(0, (max_stamina - stamina) / max_stamina * F.exhaustion_factor)
+    chance = F.base_chance + (tiredness + consecutive * F.consecutive_penalty) * weather_mod
+    if fixed_ropes:
+        chance *= F.fixed_rope_mult
+    return chance * fall_chance_multiplier
+
+
+def hypoxia_rate(altitude: float, oxygen_flowing: bool, weather: WeatherState | None = None) -> float:
+    """HP que se pierden por turno por hipoxia a esta altitud (0 bajo altitude.high).
+
+    Con tormenta o ventisca la presión baja y la hipoxia se multiplica.
+    """
+    B = balance.CURRENT
+    if altitude < B.altitude.high:
+        return 0.0
+    H = B.hypoxia
+    loss = H.hp_per_turn_death_zone if altitude >= B.altitude.death_zone else H.hp_per_turn_high
+    if weather in (WeatherState.STORM, WeatherState.WHITEOUT):
+        loss *= H.bad_weather_mult
+    if oxygen_flowing:
+        loss *= H.oxygen_factor
+    return loss
+
+
 def _process_action(
     state: GameState,
     action: ActionType,
@@ -278,19 +318,24 @@ def _process_action(
                 deltas.stamina_delta = A.advance_aggressive.blocked_stamina
                 deltas.willpower_delta = A.advance_aggressive.blocked_willpower
             else:
+                ropes = has_fixed_ropes(new_state)
                 altitude_gain = A.advance_aggressive.altitude_gain
                 cost = stamina_cost * A.advance_aggressive.stamina_mult * night_mult
+                if ropes:
+                    cost *= A.advance_aggressive.fixed_rope_stamina_mult
                 deltas.altitude_delta = altitude_gain
                 deltas.stamina_delta = -cost
 
                 new_state.player.consecutive_aggressive_actions += 1
                 F = A.fall
-                consecutive_penalty = new_state.player.consecutive_aggressive_actions * F.consecutive_penalty
-
-                fall_chance = F.base_chance + (max(0, (100 - new_state.player.stamina) / 100 * F.exhaustion_factor) + consecutive_penalty) * weather_mod
-                fall_chance *= (1 - min(F.rope_reduction_max, new_state.route_secured * F.rope_reduction_per_turn))
-                # Apply Sherpa fall resistance multiplier
-                fall_chance *= role_mod.fall_chance_multiplier
+                fall_chance = aggressive_fall_chance(
+                    new_state.player.stamina,
+                    new_state.player.max_stamina,
+                    new_state.player.consecutive_aggressive_actions,
+                    weather_mod,
+                    ropes,
+                    role_mod.fall_chance_multiplier,
+                )
                 if rng.random() < fall_chance:
                     # Fall causes damage but does NOT directly kill — let passive damage handle death
                     fall_damage = F.damage_min + rng.uniform(0, F.damage_range)
@@ -371,11 +416,12 @@ def _process_action(
             # If already used or no heal ability, no-op (no error)
 
     # Apply stamina delta and clamp
-    new_state.player.stamina = max(0.0, min(100.0, new_state.player.stamina + deltas.stamina_delta))
+    pl = new_state.player
+    pl.stamina = max(0.0, min(pl.max_stamina, pl.stamina + deltas.stamina_delta))
 
     # Apply HP delta from action (fall damage, free heal etc)
     if deltas.hp_delta != 0:
-        new_state.player.hp = max(0.0, min(100.0, new_state.player.hp + deltas.hp_delta))
+        new_state.player.hp = max(0.0, min(pl.max_hp, new_state.player.hp + deltas.hp_delta))
         if action == ActionType.ADVANCE_AGGRESSIVE and new_state.player.hp <= 0 and new_state.death_cause is None:
             new_state.death_cause = DeathCause.DEAD_FALL
 
@@ -385,9 +431,12 @@ def _process_action(
 
     # Apply willpower delta from action
     if deltas.willpower_delta != 0:
-        new_state.player.willpower = max(0.0, min(100.0, new_state.player.willpower + deltas.willpower_delta))
+        new_state.player.willpower = max(0.0, min(pl.max_willpower, new_state.player.willpower + deltas.willpower_delta))
 
     new_state.player.altitude = max(0.0, new_state.player.altitude + deltas.altitude_delta)
+
+    if new_state.player.altitude >= B.altitude.high:
+        new_state.player.entered_high_altitude = True
 
     if new_state.player.altitude > new_state.player.max_altitude_reached:
         new_state.player.max_altitude_reached = new_state.player.altitude
@@ -400,7 +449,7 @@ def _process_action(
         if not new_state.player.entered_death_zone:
             bonus = B.willpower.death_zone_bonus
             deltas.willpower_delta += bonus
-            new_state.player.willpower = min(100.0, new_state.player.willpower + bonus)
+            new_state.player.willpower = min(pl.max_willpower, new_state.player.willpower + bonus)
             new_state.player.entered_death_zone = True
         new_state.player.turns_above_8000 += 1
 
@@ -463,7 +512,7 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
         weather,
         oxygen_flowing,
     )
-    state.player.willpower = max(0.0, min(100.0, state.player.willpower + wp_delta))
+    state.player.willpower = max(0.0, min(state.player.max_willpower, state.player.willpower + wp_delta))
     deltas.willpower_delta += wp_delta
 
     # Oxygen passive drain if valve is open at high altitude
@@ -476,17 +525,15 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
 
     # Clamp values
     state.player.body_temp = max(0.0, min(B.body_temp.max, state.player.body_temp))
-    state.player.willpower = max(0.0, min(100.0, state.player.willpower))
+    state.player.willpower = max(0.0, min(state.player.max_willpower, state.player.willpower))
 
     # Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
     if state.player.altitude >= B.altitude.high:
-        H = B.hypoxia
-        hp_loss = H.hp_per_turn_death_zone if state.player.altitude >= B.altitude.death_zone else H.hp_per_turn_high
-        if oxygen_flowing:
-            hp_loss *= H.oxygen_factor
+        hp_loss = hypoxia_rate(state.player.altitude, oxygen_flowing, weather)
         if hp_loss > 0:
             state.player.hp = max(0.0, state.player.hp - hp_loss)
             deltas.hp_delta -= hp_loss
+            deltas.hypoxia_delta -= hp_loss
             if state.player.hp <= 0 and state.death_cause is None:
                 state.death_cause = DeathCause.DEAD_EDEMA
 
@@ -540,6 +587,7 @@ def _build_mods(role_id: str) -> RoleModifiers:
             kw["hp_event_mitigation"] = params.get("hp_event_mitigation", 0.0)
         case RoleSpecialAbility.INVESTIGATOR_FORECAST:
             kw["forecast_reliability_bonus"] = params.get("forecast_reliability_bonus", 0.0)
+            kw["forecast_window_bonus"] = int(params.get("forecast_window_bonus", 0))
 
     return RoleModifiers(**kw)
 

@@ -32,7 +32,7 @@ const actions = computed<ActionDef[]>(() => [
     label: 'Avanzar Agresivo',
     labelDoubt: 'Forzar el paso...',
     labelDespair: 'Lanzarse al vacío',
-    description: 'Sube aproximadamente 280m, riesgo de caída',
+    description: 'Sube ~280 m. Con cuerdas fijas, casi sin riesgo',
     costly: true,
   },
   {
@@ -40,7 +40,7 @@ const actions = computed<ActionDef[]>(() => [
     label: 'Asegurar Ruta',
     labelDoubt: 'Asegurar la salida...',
     labelDespair: '¿Tiene sentido?',
-    description: 'Consume cuerda, protege próximos turnos',
+    description: 'Fija una cuerda: los próximos avances agresivos son seguros',
     costly: true,
   },
   {
@@ -113,117 +113,42 @@ const WEATHER_MODIFIERS: Record<string, number> = {
   WHITEOUT: 3.0,
 }
 
-const estimateStaminaCost = computed(() => {
-  if (!game.state) return null
-  const player = game.state.player
-  const consumables = game.state.consumables
-
-  const alt = player.altitude
-  const altFactor = 1 + Math.pow(alt / 8000, 2)
-  const weather = game.state.weather
-  const weatherMod = WEATHER_MODIFIERS[weather] ?? 1.0
-
-  let oxMod = 1.0
-  const o2 = consumables.oxygen_pct
-  const valve = consumables.oxygen_valve_open
-  if (valve && o2 > 0) {
-    oxMod = 0.75
-  } else {
-    let baseMod = 1.0
-    if (o2 > 50) baseMod = 0.8
-    else if (o2 < 30) baseMod = 1.4
-
-    if (alt >= 7000) {
-      oxMod = baseMod * 1.3
-    } else {
-      oxMod = baseMod
-    }
+// Costos y riesgos: los calcula el motor del backend (game.previews), nunca el frontend.
+/** Resumen corto bajo el nombre de la acción: lo que cuesta y lo que arriesga. */
+function getPreviewLine(actionId: ActionType): string {
+  const p = game.previews[actionId]
+  if (!p || !p.available) return ''
+  const parts: string[] = []
+  if (p.stamina_delta !== 0) {
+    parts.push(`${p.stamina_delta > 0 ? '+' : '−'}${Math.round(Math.abs(p.stamina_delta))} stamina`)
   }
-
-  const wp = player.willpower
-  let wpMod = 1.0
-  if (wp < 10) wpMod = 1.25
-  else if (wp < 20) wpMod = 1.15
-  else if (wp < 30) wpMod = 1.05
-
-  let roleMult = 1.0
-  const role = game.state.role
-  if (role === 'sherpa') {
-    roleMult = 0.85
-  } else if (role === 'clasico') {
-    roleMult = 1.1
-  } else if (role === 'tecnico') {
-    if (alt >= 7000) roleMult = 0.95 * 0.90
-    else roleMult = 0.95
-  } else if (role === 'investigador') {
-    roleMult = 1.0
-  } else if (role === 'medico') {
-    roleMult = 1.0
+  if (p.altitude_delta !== 0) {
+    parts.push(`${p.altitude_delta > 0 ? '+' : '−'}${Math.abs(p.altitude_delta).toFixed(0)} m`)
   }
-
-  const totalMod = altFactor * weatherMod * oxMod * wpMod * roleMult
-  const baseCost = 12.0 * totalMod
-
-  return {
-    base: baseCost,
-    factors: {
-      altFactor,
-      weatherMod,
-      oxMod,
-      wpMod,
-      roleMult,
-    }
+  if (p.fall_chance !== null) {
+    parts.push(`caída ${(p.fall_chance * 100).toFixed(0)}%${p.fixed_ropes ? ' (cuerdas fijas)' : ''}`)
   }
-})
-
-function getActionCost(actionId: ActionType): number | null {
-  if (!estimateStaminaCost.value || !game.state) return null
-  const baseCost = estimateStaminaCost.value.base
-  const consecutive = game.state.player.consecutive_aggressive_actions ?? 0
-
-  if (actionId === 'ADVANCE_NORMAL') {
-    return Math.round(baseCost * 1.0)
+  if (p.hypoxia_delta < 0 && p.ends_turn) {
+    parts.push(`${p.hypoxia_delta.toFixed(1)} HP altura`)
   }
-  if (actionId === 'ADVANCE_AGGRESSIVE') {
-    return Math.round(baseCost * 1.5 * (1 + consecutive * 0.1))
-  }
-  if (actionId === 'SECURE_ROUTE') {
-    return Math.round(baseCost * 0.8)
-  }
-  if (actionId === 'DESCEND') {
-    return Math.round(baseCost * 0.3)
-  }
-  return null
+  return parts.join(' · ')
 }
 
 function getActionTooltip(actionId: ActionType): string {
-  const est = estimateStaminaCost.value
-  if (!est || !game.state) return ''
-  const cost = getActionCost(actionId)
-  if (cost === null) return ''
-
-  const consecutive = game.state.player.consecutive_aggressive_actions ?? 0
-
-  let breakdown = `Estimación del costo de Stamina: ~${cost}\n`
-  breakdown += `• Base: 12\n`
-  breakdown += `• Altitud: x${est.factors.altFactor.toFixed(2)}\n`
-  if (est.factors.weatherMod !== 1.0) breakdown += `• Clima: x${est.factors.weatherMod.toFixed(1)}\n`
-  if (est.factors.oxMod !== 1.0) breakdown += `• Oxígeno: x${est.factors.oxMod.toFixed(2)}\n`
-  if (est.factors.wpMod !== 1.0) breakdown += `• Voluntad: x${est.factors.wpMod.toFixed(2)}\n`
-  if (est.factors.roleMult !== 1.0) breakdown += `• Rol: x${est.factors.roleMult.toFixed(2)}\n`
-
-  if (actionId === 'ADVANCE_AGGRESSIVE') {
-    breakdown += `• Esfuerzo Agresivo: x1.5\n`
-    if (consecutive > 0) {
-      breakdown += `• Fatiga acumulada: +${consecutive * 10}%\n`
-    }
-  } else if (actionId === 'SECURE_ROUTE') {
-    breakdown += `• Asegurar Ruta: x0.8\n`
-  } else if (actionId === 'DESCEND') {
-    breakdown += `• Descenso: x0.3\n`
+  const p = game.previews[actionId]
+  if (!p) return ''
+  if (!p.available) return p.reason ?? ''
+  const lines = [`Si haces esto este turno:`]
+  if (p.stamina_delta !== 0) lines.push(`• Stamina: ${p.stamina_delta > 0 ? '+' : ''}${p.stamina_delta.toFixed(1)}`)
+  if (p.altitude_delta !== 0) lines.push(`• Altitud: ${p.altitude_delta > 0 ? '+' : ''}${p.altitude_delta.toFixed(0)} m`)
+  if (p.hp_delta !== 0) lines.push(`• HP (sin eventos): ${p.hp_delta > 0 ? '+' : ''}${p.hp_delta.toFixed(1)}`)
+  if (p.hypoxia_delta < 0) lines.push(`  ↳ por hipoxia: ${p.hypoxia_delta.toFixed(1)}`)
+  if (p.fall_chance !== null) {
+    lines.push(`• Riesgo de caída: ${(p.fall_chance * 100).toFixed(1)}%`)
+    lines.push(p.fixed_ropes ? '  ↳ sobre cuerdas fijas: casi sin riesgo y menos esfuerzo' : '  ↳ asegura la ruta antes para usar cuerdas fijas')
   }
-
-  return breakdown.trim()
+  if (!p.ends_turn) lines.push('• No consume turno')
+  return lines.join('\n')
 }
 
 function getLabel(action: ActionDef): string {
@@ -374,6 +299,9 @@ function getDisabledReason(actionId: ActionType): string {
               <p class="text-[10px] mt-0.5 leading-tight"
                 :class="isActionDisabled(action.id) ? 'text-ice/20' : 'text-ice/45'"
               >{{ action.description }}</p>
+              <p v-if="!isActionDisabled(action.id) && getPreviewLine(action.id)" class="text-[10px] mt-0.5 font-mono text-glacier/70 leading-tight">
+                {{ getPreviewLine(action.id) }}
+              </p>
             </div>
           </div>
         </button>
@@ -405,7 +333,7 @@ function getDisabledReason(actionId: ActionType): string {
             willpowerState === 'DESPAIR' ? 'despair-button' : '',
           ]"
           :disabled="isActionDisabled(action.id)"
-          :title="isActionDisabled(action.id) ? getDisabledReason(action.id) : ''"
+          :title="isActionDisabled(action.id) ? getDisabledReason(action.id) : getActionTooltip(action.id)"
           @click="executeAction(action.id)"
         >
           <!-- Shiny hover effect (only when not disabled) -->
@@ -427,6 +355,9 @@ function getDisabledReason(actionId: ActionType): string {
               <p class="text-[10px] mt-0.5 leading-tight"
                 :class="isActionDisabled(action.id) ? 'text-ice/20' : 'text-ice/45'"
               >{{ action.description }}</p>
+              <p v-if="!isActionDisabled(action.id) && getPreviewLine(action.id)" class="text-[10px] mt-0.5 font-mono text-glacier/70 leading-tight">
+                {{ getPreviewLine(action.id) }}
+              </p>
             </div>
           </div>
         </button>

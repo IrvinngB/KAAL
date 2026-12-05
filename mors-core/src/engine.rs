@@ -193,6 +193,43 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     f64::max(lo, f64::min(hi, v))
 }
 
+/// Probabilidad de caída de un avance agresivo (igual que `aggressive_fall_chance` en Python).
+#[inline]
+pub fn aggressive_fall_chance(
+    stamina: f64,
+    max_stamina: f64,
+    consecutive: i64,
+    weather_mod: f64,
+    fixed_ropes: bool,
+    role_mult: f64,
+    cfg: &Balance,
+) -> f64 {
+    let f = &cfg.actions.fall;
+    let tiredness = f64::max(0.0, (max_stamina - stamina) / max_stamina * f.exhaustion_factor);
+    let mut chance = f.base_chance + (tiredness + consecutive as f64 * f.consecutive_penalty) * weather_mod;
+    if fixed_ropes {
+        chance *= f.fixed_rope_mult;
+    }
+    chance * role_mult
+}
+
+/// HP por turno de hipoxia a esta altitud.
+#[inline]
+pub fn hypoxia_rate(altitude: f64, oxygen_flowing: bool, weather: WeatherState, cfg: &Balance) -> f64 {
+    if altitude < cfg.altitude.high {
+        return 0.0;
+    }
+    let h = &cfg.hypoxia;
+    let mut loss = if altitude >= cfg.altitude.death_zone { h.hp_per_turn_death_zone } else { h.hp_per_turn_high };
+    if weather.is_bad() {
+        loss *= h.bad_weather_mult;
+    }
+    if oxygen_flowing {
+        loss *= h.oxygen_factor;
+    }
+    loss
+}
+
 fn process_action(
     s: &mut GameState,
     action: ActionType,
@@ -252,17 +289,25 @@ fn process_action(
                 d.stamina_delta = aa.blocked_stamina;
                 d.willpower_delta = aa.blocked_willpower;
             } else {
+                let ropes = s.route_secured > 0;
+                let mut c = cost * aa.stamina_mult * night_mult;
+                if ropes {
+                    c *= aa.fixed_rope_stamina_mult;
+                }
                 d.altitude_delta = aa.altitude_gain;
-                d.stamina_delta = -(cost * aa.stamina_mult * night_mult);
+                d.stamina_delta = -c;
 
                 let f = &a.fall;
                 s.player.consecutive_aggressive_actions += 1;
-                let consecutive_penalty = s.player.consecutive_aggressive_actions as f64 * f.consecutive_penalty;
-                let mut fall_chance = f.base_chance
-                    + (f64::max(0.0, (100.0 - s.player.stamina) / 100.0 * f.exhaustion_factor) + consecutive_penalty)
-                        * weather_mod;
-                fall_chance *= 1.0 - f64::min(f.rope_reduction_max, s.route_secured as f64 * f.rope_reduction_per_turn);
-                fall_chance *= rm.fall_chance_multiplier;
+                let fall_chance = aggressive_fall_chance(
+                    s.player.stamina,
+                    s.player.max_stamina,
+                    s.player.consecutive_aggressive_actions,
+                    weather_mod,
+                    ropes,
+                    rm.fall_chance_multiplier,
+                    cfg,
+                );
                 if rng.random() < fall_chance {
                     let fall_damage = f.damage_min + rng.uniform(0.0, f.damage_range);
                     d.hp_delta = -fall_damage;
@@ -341,10 +386,10 @@ fn process_action(
     }
 
     let p = &mut s.player;
-    p.stamina = clamp(p.stamina + d.stamina_delta, 0.0, 100.0);
+    p.stamina = clamp(p.stamina + d.stamina_delta, 0.0, p.max_stamina);
 
     if d.hp_delta != 0.0 {
-        p.hp = clamp(p.hp + d.hp_delta, 0.0, 100.0);
+        p.hp = clamp(p.hp + d.hp_delta, 0.0, p.max_hp);
         if action == AdvanceAggressive && p.hp <= 0.0 && s.death_cause.is_none() {
             s.death_cause = Some(DeathCause::Fall);
         }
@@ -353,10 +398,13 @@ fn process_action(
         p.body_temp = clamp(p.body_temp + d.temp_delta, 0.0, cfg.body_temp.max);
     }
     if d.willpower_delta != 0.0 {
-        p.willpower = clamp(p.willpower + d.willpower_delta, 0.0, 100.0);
+        p.willpower = clamp(p.willpower + d.willpower_delta, 0.0, p.max_willpower);
     }
 
     p.altitude = f64::max(0.0, p.altitude + d.altitude_delta);
+    if p.altitude >= cfg.altitude.high {
+        p.entered_high_altitude = true;
+    }
     if p.altitude > p.max_altitude_reached {
         p.max_altitude_reached = p.altitude;
     }
@@ -367,7 +415,7 @@ fn process_action(
         if !p.entered_death_zone {
             let bonus = cfg.willpower.death_zone_bonus;
             d.willpower_delta += bonus;
-            p.willpower = f64::min(100.0, p.willpower + bonus);
+            p.willpower = f64::min(p.max_willpower, p.willpower + bonus);
             p.entered_death_zone = true;
         }
         p.turns_above_8000 += 1;
@@ -412,7 +460,7 @@ fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool, cfg: &Balance) {
 
     let oxygen_flowing = s.consumables.oxygen_valve_open && s.consumables.oxygen_pct > 0.0;
     let wd = willpower_delta(s.player.altitude, s.player.turns_above_8000, is_night, weather, oxygen_flowing, cfg);
-    s.player.willpower = clamp(s.player.willpower + wd, 0.0, 100.0);
+    s.player.willpower = clamp(s.player.willpower + wd, 0.0, s.player.max_willpower);
     d.willpower_delta += wd;
 
     if s.player.altitude >= cfg.altitude.high && s.consumables.oxygen_valve_open && s.consumables.oxygen_pct > 0.0 {
@@ -422,18 +470,15 @@ fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool, cfg: &Balance) {
     }
 
     s.player.body_temp = clamp(s.player.body_temp, 0.0, cfg.body_temp.max);
-    s.player.willpower = clamp(s.player.willpower, 0.0, 100.0);
+    s.player.willpower = clamp(s.player.willpower, 0.0, s.player.max_willpower);
 
     // Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
     if s.player.altitude >= cfg.altitude.high {
-        let h = &cfg.hypoxia;
-        let mut loss = if s.player.altitude >= cfg.altitude.death_zone { h.hp_per_turn_death_zone } else { h.hp_per_turn_high };
-        if oxygen_flowing {
-            loss *= h.oxygen_factor;
-        }
+        let loss = hypoxia_rate(s.player.altitude, oxygen_flowing, weather, cfg);
         if loss > 0.0 {
             s.player.hp = f64::max(0.0, s.player.hp - loss);
             d.hp_delta -= loss;
+            d.hypoxia_delta -= loss;
             if s.player.hp <= 0.0 && s.death_cause.is_none() {
                 s.death_cause = Some(DeathCause::Edema);
             }

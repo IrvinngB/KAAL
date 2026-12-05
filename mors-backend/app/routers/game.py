@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.models.roles_registry import ROLES
+from app.core.preview import action_previews
+from app.models.roles_registry import ROLES, role_catalog
 from app.schemas.game import NewGameRequest, NewGameResponse, TurnRequest, TurnResponse
 from app.services.game_service import GameService, SessionExpiredError
 
@@ -14,6 +15,12 @@ def _get_game_service() -> GameService:
     if _game_service is None:
         _game_service = GameService()
     return _game_service
+
+
+@router.get("/roles")
+async def list_roles():
+    """Roles con sus máximos, equipo y habilidad reales (salen de balance.toml)."""
+    return {"roles": role_catalog()}
 
 
 @router.post("/new", response_model=NewGameResponse, status_code=status.HTTP_201_CREATED)
@@ -44,6 +51,7 @@ async def new_game(request: NewGameRequest | None = None):
         narrative=narrative,
         role_display_name=role_display_name,
         role_difficulty=role_difficulty,
+        previews=action_previews(state),
     )
 
 
@@ -60,6 +68,7 @@ async def turn(request: TurnRequest):
             epitaph=result.epitaph,
             is_terminal=result.is_terminal,
             warnings=result.warnings,
+            previews={} if result.is_terminal else action_previews(result.new_state),
         )
     except SessionExpiredError:
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Session expired")
@@ -76,4 +85,5 @@ async def get_state(session_id: str):
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Session expired")
     if state is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
-    return {"state": state}
+    previews = action_previews(state) if state.status.value == "ALIVE" else {}
+    return {"state": state, "previews": previews}

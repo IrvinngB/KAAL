@@ -30,6 +30,19 @@ def generate_forecast(
     return rng.choice(others)
 
 
+def build_forecast_window(queue: list[WeatherState], base_reliability: float, rng=random) -> list:
+    """Pronóstico ruidoso de cada turno de la cola real. La fiabilidad cae con la distancia."""
+    from app.models.game_state import ForecastSlot  # import local: evita ciclo models ↔ core
+
+    decay = balance.CURRENT.weather.forecast.reliability_decay
+    reliability = base_reliability
+    window = []
+    for real in queue:
+        window.append(ForecastSlot(weather=generate_forecast(real, reliability, rng), reliability=reliability))
+        reliability *= decay
+    return window
+
+
 def compute_forecast_reliability(
     altitude: float, is_night: bool, current_weather: WeatherState
 ) -> float:

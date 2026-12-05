@@ -1,4 +1,4 @@
-import type { GameState, TurnResult } from './types'
+import type { ActionPreviews, GameState, RoleCatalogEntry, TurnResult } from './types'
 
 // Empty string = relative URLs. Nginx proxies /game/ → backend:8000
 // Override with VITE_API_BASE for dev or split deployments
@@ -45,6 +45,7 @@ export interface NewGameResponse {
   narrative: string
   role_display_name?: string
   role_difficulty?: string
+  previews?: ActionPreviews
 }
 
 export function newGame(role?: string): Promise<NewGameResponse> {
@@ -79,8 +80,13 @@ export async function postTurn(data: TurnRequest): Promise<TurnResponse> {
   }
 }
 
-export function getState(sessionId: string): Promise<{ state: GameState }> {
-  return request<{ state: GameState }>(`/game/state/${sessionId}`)
+export function getState(sessionId: string): Promise<{ state: GameState; previews?: ActionPreviews }> {
+  return request<{ state: GameState; previews?: ActionPreviews }>(`/game/state/${sessionId}`)
+}
+
+export async function getRoles(): Promise<RoleCatalogEntry[]> {
+  const res = await request<{ roles: RoleCatalogEntry[] }>('/game/roles')
+  return res.roles
 }
 
 export function deleteSession(sessionId: string): Promise<void> {

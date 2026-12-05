@@ -163,6 +163,10 @@ pub struct PlayerStats {
     pub turns_above_8000: i64,
     pub entered_death_zone: bool,
     pub consecutive_aggressive_actions: i64,
+    pub max_hp: f64,
+    pub max_stamina: f64,
+    pub max_willpower: f64,
+    pub entered_high_altitude: bool,
 }
 
 impl Default for PlayerStats {
@@ -178,6 +182,10 @@ impl Default for PlayerStats {
             turns_above_8000: 0,
             entered_death_zone: false,
             consecutive_aggressive_actions: 0,
+            max_hp: b.start.hp,
+            max_stamina: b.start.stamina,
+            max_willpower: b.start.willpower,
+            entered_high_altitude: false,
         }
     }
 }
@@ -207,6 +215,12 @@ impl Default for Consumables {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ForecastSlot {
+    pub weather: WeatherState,
+    pub reliability: f64,
+}
+
 /// Solo los campos que afectan la mecánica (sin session_id, fechas ni narrativa).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -225,6 +239,9 @@ pub struct GameState {
     pub free_heal_used: bool,
     pub last_action: Option<ActionType>,
     pub last_event_type: Option<EventType>,
+    pub forecast_window: Vec<ForecastSlot>,
+    /// Clima real de los próximos turnos (oculto al jugador)
+    pub weather_queue: Vec<WeatherState>,
 }
 
 impl Default for GameState {
@@ -244,6 +261,8 @@ impl Default for GameState {
             free_heal_used: false,
             last_action: None,
             last_event_type: None,
+            forecast_window: Vec::new(),
+            weather_queue: Vec::new(),
         }
     }
 }
@@ -257,4 +276,5 @@ pub struct TurnDeltas {
     pub altitude_delta: f64,
     pub oxygen_delta: f64,
     pub route_secured_delta: i64,
+    pub hypoxia_delta: f64,
 }

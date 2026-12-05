@@ -3,6 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.preview import ActionPreview
 from app.models.game_state import GameState, TurnDeltas, RandomEvent
 
 
@@ -19,6 +20,7 @@ class NewGameResponse(BaseModel):
     narrative: str
     role_display_name: str = ""
     role_difficulty: str = ""
+    previews: dict[str, ActionPreview] = {}
 
 
 class TurnRequest(BaseModel):
@@ -34,6 +36,7 @@ class TurnResponse(BaseModel):
     epitaph: Optional[str] = None
     is_terminal: bool
     warnings: list[str] = []
+    previews: dict[str, ActionPreview] = {}
 
 
 

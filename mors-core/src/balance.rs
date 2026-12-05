@@ -97,6 +97,7 @@ pub struct HypoxiaCfg {
     pub hp_per_turn_high: f64,
     pub hp_per_turn_death_zone: f64,
     pub oxygen_factor: f64,
+    pub bad_weather_mult: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -105,12 +106,18 @@ pub struct PassiveCfg {
     pub collapse_hp: f64,
 }
 
+fn one() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct AdvanceCfg {
     pub altitude_gain: f64,
     pub stamina_mult: f64,
     pub blocked_stamina: f64,
     pub blocked_willpower: f64,
+    #[serde(default = "one")]
+    pub fixed_rope_stamina_mult: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -118,8 +125,7 @@ pub struct FallCfg {
     pub base_chance: f64,
     pub exhaustion_factor: f64,
     pub consecutive_penalty: f64,
-    pub rope_reduction_per_turn: f64,
-    pub rope_reduction_max: f64,
+    pub fixed_rope_mult: f64,
     pub damage_min: f64,
     pub damage_range: f64,
 }
@@ -186,6 +192,8 @@ pub struct ActionsCfg {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ForecastCfg {
+    pub window: usize,
+    pub reliability_decay: f64,
     pub penalty_death_zone: f64,
     pub penalty_high: f64,
     pub penalty_night: f64,
@@ -270,6 +278,7 @@ pub struct RoleModifiers {
     pub altitude_stamina_discount: f64,
     pub free_heal_amount: f64,
     pub forecast_reliability_bonus: f64,
+    pub forecast_window_bonus: usize,
     pub hp_event_mitigation: f64,
 }
 
@@ -282,6 +291,7 @@ impl Default for RoleModifiers {
             altitude_stamina_discount: 1.0,
             free_heal_amount: 0.0,
             forecast_reliability_bonus: 0.0,
+            forecast_window_bonus: 0,
             hp_event_mitigation: 0.0,
         }
     }
@@ -418,7 +428,10 @@ impl Balance {
                     mods.free_heal_amount = p("free_heal_amount", 0.0);
                     mods.hp_event_mitigation = p("hp_event_mitigation", 0.0);
                 }
-                "investigator_forecast" => mods.forecast_reliability_bonus = p("forecast_reliability_bonus", 0.0),
+                "investigator_forecast" => {
+                    mods.forecast_reliability_bonus = p("forecast_reliability_bonus", 0.0);
+                    mods.forecast_window_bonus = p("forecast_window_bonus", 0.0) as usize;
+                }
                 "none" => {}
                 other => return Err(format!("habilidad desconocida en roles.{id}: {other}")),
             }

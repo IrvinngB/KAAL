@@ -71,6 +71,7 @@ class GameService:
             last_event_type=prev_event_type,
             turn=new_state.turn,
             last_narrative=last_narrative,
+            oxygen_flowing=new_state.consumables.oxygen_valve_open and new_state.consumables.oxygen_pct > 0,
         )
 
         # Generate epitaph or summit narrative separately (not appended to narrative)
