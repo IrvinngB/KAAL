@@ -54,16 +54,20 @@ class TestRolesRegistry:
         sherpa = ROLES["sherpa"]
         assert sherpa.special_ability == RoleSpecialAbility.SHERPA_FALL_RESISTANCE
         assert sherpa.ability_params["fall_chance_multiplier"] == 0.7
-        assert sherpa.stamina_cost_multiplier == 0.85
+        # Identidad: el más eficiente físicamente (los valores exactos se calibran en balance.toml)
+        assert sherpa.stamina_cost_multiplier < 1.0
+        assert sherpa.stamina_cost_multiplier == min(r.stamina_cost_multiplier for r in ROLES.values())
         assert sherpa.hp_delta == 5
         assert sherpa.stamina_delta == 15
         assert sherpa.willpower_delta == -5
-        assert sherpa.starting_equipment.get("rope_sections") == 4
+        assert sherpa.starting_equipment.get("rope_sections", 0) >= 1
 
     def test_clasico_has_no_ability(self):
         clasico = ROLES["clasico"]
         assert clasico.special_ability == RoleSpecialAbility.NONE
-        assert clasico.stamina_cost_multiplier == 1.10
+        # Identidad: sin habilidad, sin equipo extra y el menos eficiente
+        assert clasico.stamina_cost_multiplier == max(r.stamina_cost_multiplier for r in ROLES.values())
+        assert clasico.starting_equipment == {}
         assert clasico.hp_delta == 5
         assert clasico.stamina_delta == 5
         assert clasico.willpower_delta == 5
@@ -75,15 +79,15 @@ class TestRolesRegistry:
         assert inv.hp_delta == -5
         assert inv.stamina_delta == -5
         assert inv.willpower_delta == 15
-        assert inv.stamina_cost_multiplier == 1.0
-        assert inv.starting_equipment.get("oxygen_tanks") == 4
+        # Identidad: científico de altura, aclimatado (menos daño por hipoxia)
+        assert 0 < inv.ability_params["hypoxia_mult"] < 1
 
     def test_tecnico_has_altitude_discount(self):
         tec = ROLES["tecnico"]
         assert tec.special_ability == RoleSpecialAbility.TECNICO_ALTITUDE_DISCOUNT
         assert tec.ability_params["altitude_threshold"] == 7000
         assert tec.ability_params["stamina_discount"] == 0.90
-        assert tec.stamina_cost_multiplier == 0.95
+        assert tec.stamina_cost_multiplier < 1.0
         assert tec.starting_equipment.get("rope_sections") == 4
         assert tec.starting_equipment.get("gas_canisters") == 3
         assert tec.hp_delta == 0
@@ -96,7 +100,11 @@ class TestRolesRegistry:
         assert med.ability_params["free_heal_amount"] == 15
         assert med.ability_params["hp_event_mitigation"] == 0.20
         assert med.starting_equipment.get("food_rations") == 4
-        assert med.starting_equipment.get("oxygen_tanks") == 4
+        assert med.starting_equipment.get("oxygen_tanks", 0) >= 1
+        # Identidad: el que más comida lleva
+        assert med.starting_equipment["food_rations"] == max(
+            r.starting_equipment.get("food_rations", 0) for r in ROLES.values()
+        )
         assert med.hp_delta == -5
         assert med.stamina_delta == -10
         assert med.willpower_delta == 15

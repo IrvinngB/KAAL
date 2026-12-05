@@ -4,6 +4,7 @@
 
 use std::time::Instant;
 
+use mors_core::balance::Balance;
 use mors_core::sim::{simulate, Policy};
 
 const ROLES: [&str; 5] = ["sherpa", "clasico", "investigador", "tecnico", "medico"];
@@ -16,11 +17,11 @@ fn main() {
     for policy in [Policy::Balanced, Policy::Rush] {
         for role in ROLES {
             let t = Instant::now();
-            let seq = simulate(role, policy, n, 0, false);
+            let seq = simulate(role, policy, n, 0, false, Balance::builtin());
             let t_seq = t.elapsed().as_secs_f64();
 
             let t = Instant::now();
-            let par = simulate(role, policy, n, 0, true);
+            let par = simulate(role, policy, n, 0, true, Balance::builtin());
             let t_par = t.elapsed().as_secs_f64();
             assert_eq!(seq, par, "paralelo y secuencial deben dar lo mismo");
 

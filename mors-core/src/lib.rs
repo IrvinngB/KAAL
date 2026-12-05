@@ -1,9 +1,11 @@
 //! mors-core: motor de MORS/KAAL en Rust.
 //!
 //! - `engine`, `weather`, `events`: port 1:1 de la mecánica de `mors-backend`.
+//! - `balance`: los números del juego, desde `mors-backend/app/balance.toml`.
 //! - `sim`: turno completo, bots y simulación masiva (Monte Carlo).
 //! - Con la feature `python`, se compila como módulo `mors_core` vía PyO3.
 
+pub mod balance;
 pub mod engine;
 pub mod events;
 pub mod model;
@@ -18,9 +20,23 @@ mod python {
     use pyo3::types::PyDict;
     use pythonize::{depythonize, pythonize};
 
+    use crate::balance::{Balance, RawBalance};
     use crate::model::{ActionType, GameState};
     use crate::rng::SplitMix64;
     use crate::sim::{self, Policy};
+
+    /// `None` → balance incluido al compilar. Si no, un dict con el esquema de
+    /// balance.toml (p. ej. `app.balance.CURRENT.to_dict()`).
+    fn resolve_balance(balance: Option<&Bound<'_, PyAny>>) -> PyResult<Balance> {
+        match balance {
+            None => Ok(Balance::builtin().clone()),
+            Some(obj) => {
+                let raw: RawBalance =
+                    depythonize(obj).map_err(|e| PyValueError::new_err(format!("balance inválido: {e}")))?;
+                Balance::from_raw(raw).map_err(PyValueError::new_err)
+            }
+        }
+    }
 
     fn parse_policy(p: &str) -> PyResult<Policy> {
         Policy::parse(p).ok_or_else(|| PyValueError::new_err(format!("Política inválida: {p}")))
@@ -47,15 +63,23 @@ mod python {
 
     /// Juega una partida completa con un bot y devuelve el resumen final.
     #[pyfunction]
-    fn play_game<'py>(py: Python<'py>, role: &str, policy: &str, seed: u64) -> PyResult<Bound<'py, PyDict>> {
+    #[pyo3(signature = (role, policy, seed, balance=None))]
+    fn play_game<'py>(
+        py: Python<'py>,
+        role: &str,
+        policy: &str,
+        seed: u64,
+        balance: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyDict>> {
         let pol = parse_policy(policy)?;
-        let s = sim::play_game(role, pol, seed);
+        let cfg = resolve_balance(balance)?;
+        let s = sim::play_game(role, pol, seed, &cfg);
         final_summary(py, &s)
     }
 
     /// Simula `n_games` partidas (Monte Carlo). Libera el GIL mientras corre.
     #[pyfunction]
-    #[pyo3(signature = (role, policy, n_games, seed=0, parallel=true))]
+    #[pyo3(signature = (role, policy, n_games, seed=0, parallel=true, balance=None))]
     fn simulate<'py>(
         py: Python<'py>,
         role: &str,
@@ -63,10 +87,12 @@ mod python {
         n_games: u64,
         seed: u64,
         parallel: bool,
+        balance: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let pol = parse_policy(policy)?;
+        let cfg = resolve_balance(balance)?;
         let role_owned = role.to_string();
-        let r = py.detach(move || sim::simulate(&role_owned, pol, n_games, seed, parallel));
+        let r = py.detach(move || sim::simulate(&role_owned, pol, n_games, seed, parallel, &cfg));
         let d = PyDict::new(py);
         d.set_item("games", r.games)?;
         d.set_item("summits", r.summits)?;
@@ -82,22 +108,42 @@ mod python {
             causes.set_item(*name, n)?;
         }
         d.set_item("death_causes", causes)?;
+        let actions = PyDict::new(py);
+        let names = [
+            "ADVANCE_NORMAL", "ADVANCE_AGGRESSIVE", "SECURE_ROUTE", "CAMP", "USE_OXYGEN",
+            "EAT", "DESCEND", "REST", "USE_FREE_HEAL", "TOGGLE_OXYGEN",
+        ];
+        for (name, n) in names.iter().zip(r.action_counts) {
+            actions.set_item(*name, n)?;
+        }
+        d.set_item("action_counts", actions)?;
+        d.set_item("turns_high", r.turns_high)?;
         Ok(d)
     }
 
     /// Un turno completo (motor + clima + evento) sobre un estado en dict.
     /// Pensado para que FastAPI lo llame por request.
     #[pyfunction]
+    #[pyo3(signature = (state, action, seed, balance=None))]
     fn process_turn<'py>(
         py: Python<'py>,
         state: &Bound<'py, PyAny>,
         action: &str,
         seed: u64,
+        balance: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let cfg_owned;
+        let cfg: &Balance = match balance {
+            None => Balance::builtin(),
+            Some(_) => {
+                cfg_owned = resolve_balance(balance)?;
+                &cfg_owned
+            }
+        };
         let mut s: GameState = depythonize(state).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let act = ActionType::parse(action).ok_or_else(|| PyValueError::new_err(format!("Invalid action: {action}")))?;
         let mut rng = SplitMix64::new(seed);
-        let out = sim::play_turn(&mut s, act, &mut rng).map_err(|e| PyValueError::new_err(e.message()))?;
+        let out = sim::play_turn(&mut s, act, &mut rng, cfg).map_err(|e| PyValueError::new_err(e.message()))?;
 
         let d = PyDict::new(py);
         d.set_item("state", pythonize(py, &s).map_err(|e| PyValueError::new_err(e.to_string()))?)?;
@@ -107,12 +153,12 @@ mod python {
                 let e = PyDict::new(py);
                 e.set_item("event_type", pythonize(py, &ev.event_type).map_err(|e| PyValueError::new_err(e.to_string()))?)?;
                 e.set_item("narrative_idx", ev.narrative_idx)?;
-                e.set_item("hp_delta", ev.effect.hp)?;
-                e.set_item("stamina_delta", ev.effect.stamina)?;
-                e.set_item("temp_delta", ev.effect.temp)?;
-                e.set_item("willpower_delta", ev.effect.willpower)?;
-                e.set_item("oxygen_delta", ev.effect.oxygen)?;
-                e.set_item("rope_delta", ev.effect.rope)?;
+                e.set_item("hp_delta", ev.effect.hp_delta)?;
+                e.set_item("stamina_delta", ev.effect.stamina_delta)?;
+                e.set_item("temp_delta", ev.effect.temp_delta)?;
+                e.set_item("willpower_delta", ev.effect.willpower_delta)?;
+                e.set_item("oxygen_delta", ev.effect.oxygen_delta)?;
+                e.set_item("rope_delta", ev.effect.rope_delta)?;
                 d.set_item("event", e)?;
             }
             None => d.set_item("event", py.None())?,

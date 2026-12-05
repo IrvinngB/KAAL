@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { GameState, TurnDeltas, ActionType, WeatherState } from '@/api/types'
+import type { ActionPreviews, GameState, TurnDeltas, ActionType, WeatherState } from '@/api/types'
 import { newGame, postTurn, getState, deleteSession, SessionExpiredError } from '@/api/game'
 import { useUiStore } from '@/stores/uiStore'
 import router from '@/router'
@@ -17,6 +17,8 @@ export const useGameStore = defineStore('game', () => {
   const isTerminal = ref(false)
   const currentRole = ref<string>('')
   const roleDisplayName = ref<string>('')
+  /** Costos y riesgos de cada acción calculados por el motor (no recalcular en el frontend) */
+  const previews = ref<ActionPreviews>({})
 
   const sessionId = computed(() => state.value?.session_id ?? null)
   const status = computed(() => state.value?.status ?? null)
@@ -46,6 +48,17 @@ export const useGameStore = defineStore('game', () => {
     return (consumables.value?.rope_sections ?? 0) > 0
   })
 
+  /** HP por turno que cuesta la altura ahora mismo (0 bajo 7000 m) */
+  const hypoxiaRate = computed(() => state.value?.hypoxia_per_turn ?? 0)
+  /** Turnos que quedan al ritmo actual de hipoxia (null si no hay hipoxia) */
+  const hypoxiaTurnsLeft = computed(() => {
+    const rate = hypoxiaRate.value
+    if (rate <= 0 || !state.value) return null
+    return Math.ceil(state.value.player.hp / rate)
+  })
+  /** Turnos de avance agresivo protegidos por cuerdas fijas */
+  const fixedRopeTurns = computed(() => state.value?.route_secured ?? 0)
+
   const isCampLethal = computed(() => {
     const w = weather.value
     const gas = consumables.value?.gas_canisters ?? 0
@@ -61,6 +74,7 @@ export const useGameStore = defineStore('game', () => {
       lastNarrative.value = res.narrative
       currentRole.value = res.state.role ?? ''
       roleDisplayName.value = res.role_display_name ?? ''
+      previews.value = res.previews ?? {}
       deltas.value = null
       lastEvent.value = null
       isTerminal.value = false
@@ -77,6 +91,7 @@ export const useGameStore = defineStore('game', () => {
     try {
       const res = await getState(id)
       state.value = res.state
+      previews.value = res.previews ?? {}
       currentRole.value = res.state.role ?? ''
       const roleNames: Record<string, string> = {
         sherpa: 'Sherpa',
@@ -118,6 +133,7 @@ export const useGameStore = defineStore('game', () => {
       const res = response.data
       state.value = res.new_state
       deltas.value = res.deltas
+      previews.value = res.previews ?? {}
       lastNarrative.value = res.narrative
       lastEvent.value = res.event
       epitaph.value = res.epitaph ?? null
@@ -153,6 +169,7 @@ export const useGameStore = defineStore('game', () => {
     }
     state.value = null
     deltas.value = null
+    previews.value = {}
     lastNarrative.value = ''
     epitaph.value = null
     lastEvent.value = null
@@ -163,6 +180,7 @@ export const useGameStore = defineStore('game', () => {
   return {
     state,
     deltas,
+    previews,
     lastNarrative,
     epitaph,
     lastEvent,
@@ -186,6 +204,9 @@ export const useGameStore = defineStore('game', () => {
     canFreeHeal,
     canAdvance,
     isCampLethal,
+    hypoxiaRate,
+    hypoxiaTurnsLeft,
+    fixedRopeTurns,
     startGame,
     resumeGame,
     takeTurn,

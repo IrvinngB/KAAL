@@ -41,6 +41,87 @@ mors_core.play_game("sherpa", "rush", seed=7)          # una partida
 mors_core.process_turn(state_dict, "CAMP", seed=123)   # un turno (para la API)
 ```
 
+## Balance compartido
+
+Todos los números del juego viven en `mors-backend/app/balance.toml`. Python lo valida y lo lee en tiempo de ejecución, y Rust lo incluye al compilar (`src/balance.rs`). Además, todas las funciones aceptan `balance=` (un dict con el mismo esquema) para probar variantes sin recompilar:
+
+```python
+from app import balance
+variant = balance.CURRENT.with_changes({"events": {"weights": {"death_zone": {"PULMONARY_EDEMA": 0.3}}}})
+mors_core.simulate("medico", "balanced", 1_000_000, balance=variant.to_dict())
+```
+
+O desde la terminal, con `mors-backend/bench/balance_lab.py --set clave.anidada=valor`.
+
+La paridad también se prueba **con un balance modificado** (6 secciones cambiadas a la vez): si Python y Rust interpretaran distinto un parámetro, el test falla.
+
+## Calibración de dificultad (dic 2026)
+
+**Objetivo** (tasa de cima de un jugador competente): Sherpa (Easy) 60 % · Técnico (Normal) 45 % · Investigador y Médico (Medium) 35 % · Clásico (Hard) 20 %.
+
+**Problema encontrado:** con el balance anterior, un bot paciente ganaba el **96 %** con cualquier rol. Acampaba cada vez que bajaba de 50 de stamina, esperaba en el campamento alto hasta estar casi lleno y cruzaba la zona de la muerte sin parar. Como esperar no costaba nada, la paciencia siempre ganaba y el rol apenas importaba (91–99 %).
+
+**Cambios:**
+
+| | Antes | Ahora |
+|---|---|---|
+| Hipoxia (nueva) | — | −3 HP/turno desde 7000 m, −6 en la zona de la muerte, ×0,5 con oxígeno |
+| Acampar sin comida | recupera igual | recupera la mitad |
+| Peso del edema en la zona de la muerte | 0,40 | 0,30 (alucinación y congelamiento 0,35) |
+| Sherpa | ×0,85 · 3 tanques | ×0,82 · 2 tanques |
+| Técnico | ×0,95 · 3 tanques | ×0,91 · 1 tanque |
+| Investigador | ×1,00 · 4 tanques | ×0,99 · 1 tanque |
+| Médico | ×1,00 · 4 tanques | ×1,13 · 1 tanque |
+| Clásico | ×1,10 · 0 tanques | ×1,13 · 0 tanques |
+
+(×N = `stamina_cost_multiplier`. Las habilidades especiales no cambiaron.)
+
+**Método:** el bot `smart` se re-tunea para cada balance (`bench/calibrate.py::tune_bot`), así se mide a un jugador que se adapta a las reglas. Primero se eligió la hipoxia para que el Clásico, el rol sin habilidad, quedara en 20 %. Después, por rol, se fijaron los tanques (ajuste grueso) y se buscó el multiplicador por bisección (ajuste fino).
+
+**Resultado** (1M de partidas por rol, IC95 % ±0,1):
+
+| Bot | Sherpa | Técnico | Investigador | Médico | Clásico |
+|---|---:|---:|---:|---:|---:|
+| Experto | 59,4 % | 45,2 % | 34,4 % | 34,7 % | 19,7 % |
+| Experto sin pronóstico | 59,6 % | 45,3 % | 34,4 % | 34,8 % | 19,9 % |
+| `balanced` (descuidado) | 4,4 % | 2,0 % | 1,2 % | 1,2 % | 0,1 % |
+
+**Hallazgos de diseño pendientes:**
+
+1. **El pronóstico no aporta nada**: el bot gana lo mismo con o sin él. El clima es tan persistente que ver el actual alcanza, así que la habilidad del Investigador está vacía.
+2. **Avanzar agresivo y asegurar ruta son acciones dominadas**: el bot experto nunca las usa.
+3. **Los bonus positivos de los roles no hacen nada**: +5 HP, +15 stamina o +15 voluntad se recortan a 100 al empezar.
+4. **Jugar descuidado ya no alcanza** (`balanced` ≈ 1–4 %). La hipoxia castiga esperar en altura, y el juego tiene que enseñárselo al jugador (UI/narrativa).
+
+## Mecánicas de profundidad (dic 2026, segunda ronda)
+
+Se atacaron los hallazgos de la calibración anterior:
+
+| Problema | Solución | Resultado medido (bot experto) |
+|---|---|---|
+| Bonus de rol inútiles (se recortaban a 100) | Suben/bajan el **máximo** de cada stat | Sherpa con 115 de stamina, Médico con 90, etc. |
+| Avanzar agresivo y asegurar ruta dominadas | **Combo cuerda fija**: tras asegurar, el agresivo tiene caída ×0,1 y cuesta ×0,6 | Se usan en el 16–19 % de las acciones (5 % el Clásico, que tiene una sola cuerda) y suben la tasa media de 41 a 53 % antes de recalibrar |
+| La hipoxia mataba sin avisar | Narrativa siempre, avisos, HUD y vista previa por acción | — (UX) |
+| El pronóstico no servía | **Ventana de 3 turnos** (5 el Investigador) con cola de clima real oculta | **Sigue sin aportar** (±0,5 pts), ver abajo |
+
+Hipoxia recalibrada a 4,9 / 9,7 HP por turno, y roles dentro de bandas de eficiencia que respetan su identidad (Sherpa ×0,84 < Técnico ×0,87 < Investigador ×0,96 < Médico ×0,97 < Clásico ×1,13). Validación con 1M partidas por rol: **59,9 · 45,4 · 34,5 · 35,1 · 20,1 %**.
+
+### Investigador: aclimatación
+
+Como el pronóstico no aporta, el Investigador pasó a ser **científico de altura**: además de la ventana de 5 turnos, la hipoxia le hace −30 % de daño (`hypoxia_mult = 0.7`). Ahora arranca sin tanques extra (sube aclimatado) y con ×0,98, recalibrado al 34,9 %.
+
+- **La habilidad vale ~9 pts:** con el mismo equipo y sin aclimatación ganaría el 26,0 %.
+- **No cambia la estrategia óptima:** el bot tuneado solo para el Investigador juega igual que el general, incluso con un umbral propio para acampar en altura. La ventaja es de **margen**: sobrevive a ventiscas y mala suerte que matan a otros roles. Con jugadores humanos eso pesa más que con un bot óptimo.
+
+### Por qué el pronóstico todavía no aporta
+
+Se probaron ventanas de 1 a 5 turnos, tolerancia a turnos malos, esperar bajo 7000 u 8000 m, clima "de frentes" (menos persistente, tormentas en racha), frío y costo de stamina en tormenta, y un multiplicador de hipoxia por mal clima (`hypoxia.bad_weather_mult`, hasta ×4). En ningún caso el bot ganó más de 0,5 pts usando el pronóstico, ni siquiera con información perfecta (Investigador):
+
+- **El ataque desde 7000 m dura ~8 turnos**, más que cualquier ventana, y una tormenta en el medio solo cuesta algo de stamina.
+- **Dentro de la zona de la muerte el pronóstico es el menos fiable** (65–85 %), y el clima actual predice casi igual de bien.
+
+Hacer que el pronóstico importe requiere una decisión de diseño estructural (p. ej., ventanas de cumbre anunciadas con días de anticipación, o eventos pronosticables), no solo números. `bad_weather_mult` queda en 1,0 (neutral) para usarlo en esa iteración.
+
 ## Cómo se garantiza la paridad
 
 Python y Rust usan el mismo PRNG (SplitMix64). En los tests, el motor Python recibe esa implementación como `rng` (el motor acepta cualquier objeto con la interfaz de `random`), y en Rust se respetan el orden de las operaciones de punto flotante, el `bisect` de `random.choices` y la suma compensada (Neumaier) que usa `sum()` desde Python 3.12. Resultado: **4.000 partidas (5 roles × 2 bots × 400 semillas) idénticas** y **todos los turnos de 200 partidas idénticos** pasando por el adaptador Pydantic.

@@ -16,8 +16,14 @@ MECHANIC_FIELDS = {
     "status", "turn", "player", "consumables", "weather", "weather_forecast",
     "forecast_reliability", "route_secured", "death_cause",
     "turns_without_stamina_recovery", "role", "free_heal_used",
-    "last_action", "last_event_type",
+    "last_action", "last_event_type", "forecast_window",
 }
+
+
+def _mechanics(state: GameState) -> dict:
+    d = state.model_dump(include=MECHANIC_FIELDS)
+    d["weather_queue"] = list(state.weather_queue)  # campo oculto (exclude=True), Rust lo necesita
+    return d
 
 
 def rust_turn_dict(state_dict: dict, action: str, seed: int | None = None) -> dict:
@@ -29,7 +35,7 @@ def rust_turn_dict(state_dict: dict, action: str, seed: int | None = None) -> di
 
 def rust_play_turn(state: GameState, action: str, seed: int | None = None) -> tuple[GameState, dict]:
     """Drop-in de un turno: recibe y devuelve GameState de Pydantic."""
-    out = rust_turn_dict(state.model_dump(include=MECHANIC_FIELDS), action, seed)
+    out = rust_turn_dict(_mechanics(state), action, seed)
     new_state = GameState(
         session_id=state.session_id,
         narrative_log=state.narrative_log,

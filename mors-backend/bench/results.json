@@ -5,24 +5,24 @@
     "cpus": 2
   },
   "single_turn": {
-    "python_engine_ns": 82964.52666666667,
-    "rust_via_pydantic_ns": 13704.536666666667,
-    "rust_via_dict_ns": 3374.6,
-    "pydantic_dump_only_ns": 2747.0633333333335,
-    "rust_native_ns": 61.893975822819016
+    "python_engine_ns": 93936.07333333333,
+    "rust_via_pydantic_ns": 13574.323333333334,
+    "rust_via_dict_ns": 3333.3333333333335,
+    "pydantic_dump_only_ns": 2696.8233333333333,
+    "rust_native_ns": 73.47800424846206
   },
   "http": {
-    "http_turn_p50_ns": 1505789,
-    "http_turn_p95_ns": 2223588
+    "http_turn_p50_ns": 1498811,
+    "http_turn_p95_ns": 2321268
   },
   "monte_carlo": [
     {
       "role": "sherpa",
-      "python_games_per_s": 241.43564586446146,
-      "python_us_per_turn": 84.03105025360105,
-      "rust_1thread_games_per_s": 320427.68123358133,
-      "rust_parallel_games_per_s": 635785.6970502606,
-      "rust_big_seconds": 1.572857024999962,
+      "python_games_per_s": 225.27054707172852,
+      "python_us_per_turn": 90.25326264104928,
+      "rust_1thread_games_per_s": 255995.41256601812,
+      "rust_parallel_games_per_s": 468211.5575136032,
+      "rust_big_seconds": 2.135786662999976,
       "summit_rate": 0.622631,
       "avg_turns": 49.211458,
       "death_causes": {
@@ -35,11 +35,11 @@
     },
     {
       "role": "clasico",
-      "python_games_per_s": 259.37940054093747,
-      "python_us_per_turn": 81.06811356898035,
-      "rust_1thread_games_per_s": 317795.76854539616,
-      "rust_parallel_games_per_s": 627717.4925988566,
-      "rust_big_seconds": 1.593073335999975,
+      "python_games_per_s": 234.03254160799963,
+      "python_us_per_turn": 88.79696704073196,
+      "rust_1thread_games_per_s": 273950.5365903948,
+      "rust_parallel_games_per_s": 504694.4454133257,
+      "rust_big_seconds": 1.9813968810000233,
       "summit_rate": 0.411976,
       "avg_turns": 47.915504,
       "death_causes": {
@@ -52,11 +52,11 @@
     },
     {
       "role": "investigador",
-      "python_games_per_s": 246.6292015534963,
-      "python_us_per_turn": 83.63938075003139,
-      "rust_1thread_games_per_s": 342849.6981163606,
-      "rust_parallel_games_per_s": 649267.3905046693,
-      "rust_big_seconds": 1.5401974819999964,
+      "python_games_per_s": 233.36416383534407,
+      "python_us_per_turn": 88.45387730415803,
+      "rust_1thread_games_per_s": 314802.28685048595,
+      "rust_parallel_games_per_s": 564413.7060149845,
+      "rust_big_seconds": 1.771750028999918,
       "summit_rate": 0.58713,
       "avg_turns": 48.244637,
       "death_causes": {
@@ -69,11 +69,11 @@
     },
     {
       "role": "tecnico",
-      "python_games_per_s": 237.12472594336367,
-      "python_us_per_turn": 83.61136252428761,
-      "rust_1thread_games_per_s": 311678.24083696917,
-      "rust_parallel_games_per_s": 608432.7218882808,
-      "rust_big_seconds": 1.6435670930000015,
+      "python_games_per_s": 206.27151524709026,
+      "python_us_per_turn": 96.14618576839811,
+      "rust_1thread_games_per_s": 275765.0757329117,
+      "rust_parallel_games_per_s": 474472.0608450723,
+      "rust_big_seconds": 2.1076056580000113,
       "summit_rate": 0.574334,
       "avg_turns": 50.182785,
       "death_causes": {
@@ -86,11 +86,11 @@
     },
     {
       "role": "medico",
-      "python_games_per_s": 230.7215008799102,
-      "python_us_per_turn": 85.83313094106438,
-      "rust_1thread_games_per_s": 316686.6971032351,
-      "rust_parallel_games_per_s": 632893.743482051,
-      "rust_big_seconds": 1.5800440600000343,
+      "python_games_per_s": 207.42530180689278,
+      "python_us_per_turn": 94.61314161514899,
+      "rust_1thread_games_per_s": 266841.2876053039,
+      "rust_parallel_games_per_s": 462450.7309095416,
+      "rust_big_seconds": 2.1623925170000575,
       "summit_rate": 0.818536,
       "avg_turns": 50.712937,
       "death_causes": {

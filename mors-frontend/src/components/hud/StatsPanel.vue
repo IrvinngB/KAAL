@@ -15,6 +15,18 @@ const hpVal     = computed(() => animatedValues.value.hp     ?? game.state?.play
 const staminaVal = computed(() => animatedValues.value.stamina ?? game.state?.player.stamina ?? 100)
 const tempVal   = computed(() => animatedValues.value.body_temp ?? game.state?.player.body_temp ?? 37)
 const wpVal     = computed(() => animatedValues.value.willpower ?? game.state?.player.willpower ?? 100)
+
+// Máximos reales del jugador (el rol puede subirlos o bajarlos)
+const maxHp       = computed(() => game.state?.player.max_hp ?? 100)
+const maxStamina  = computed(() => game.state?.player.max_stamina ?? 100)
+const maxWillpower = computed(() => game.state?.player.max_willpower ?? 100)
+
+const hypoxiaSevere = computed(() => (game.hypoxiaTurnsLeft ?? 99) <= 6)
+const oxygenFlowing = computed(() => {
+  const c = game.state?.consumables
+  return !!c && c.oxygen_valve_open && c.oxygen_pct > 0
+})
+const aggressiveFall = computed(() => game.previews.ADVANCE_AGGRESSIVE?.fall_chance ?? null)
 </script>
 
 <template>
@@ -27,6 +39,7 @@ const wpVal     = computed(() => animatedValues.value.willpower ?? game.state?.p
         <StatBar
           label="HP"
           :value="hpVal"
+          :max="maxHp"
           color="bg-danger"
           glow-class="stat-bar-glow-danger"
         />
@@ -40,6 +53,7 @@ const wpVal     = computed(() => animatedValues.value.willpower ?? game.state?.p
         <StatBar
           label="Stamina"
           :value="staminaVal"
+          :max="maxStamina"
           color="bg-warning"
           glow-class="stat-bar-glow-warning"
         />
@@ -70,6 +84,7 @@ const wpVal     = computed(() => animatedValues.value.willpower ?? game.state?.p
         <StatBar
           label="Voluntad"
           :value="wpVal"
+          :max="maxWillpower"
           color="bg-ice"
         />
         <div class="absolute right-0 top-0 -mt-4">
@@ -77,20 +92,38 @@ const wpVal     = computed(() => animatedValues.value.willpower ?? game.state?.p
         </div>
       </div>
 
-      <!-- Fatigue Warning Badge -->
-      <div 
-        v-if="game.state?.player.consecutive_aggressive_actions" 
-        class="flex items-center justify-between px-3 py-2 rounded-xl border border-danger/20 bg-danger/5 text-xs text-danger animate-pulse mt-1"
+      <!-- Hipoxia: la altura cobra HP cada turno. Esperar arriba mata. -->
+      <div
+        v-if="game.hypoxiaRate > 0"
+        class="flex flex-col gap-1 px-3 py-2 rounded-xl border text-xs mt-1"
+        :class="hypoxiaSevere ? 'border-danger/40 bg-danger/10 text-danger animate-pulse' : 'border-warning/30 bg-warning/5 text-warning'"
+        title="Sobre 7000 m pierdes HP cada turno. El oxígeno la reduce a la mitad. El HP no se regenera: no te quedes quieto."
       >
-        <div class="flex items-center gap-1.5 font-medium">
-          <svg class="w-3.5 h-3.5 text-danger" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-          </svg>
-          <span>Fatiga Acumulada</span>
+        <div class="flex items-center justify-between font-medium">
+          <span>Hipoxia{{ oxygenFlowing ? ' (con O₂)' : '' }}</span>
+          <span class="font-mono font-bold">−{{ game.hypoxiaRate.toFixed(1) }} HP/turno</span>
         </div>
-        <span class="font-mono font-bold bg-danger/10 px-1.5 py-0.5 rounded text-danger">
-          +{{ game.state.player.consecutive_aggressive_actions * 10 }}% Costo
+        <span v-if="game.hypoxiaTurnsLeft !== null" class="text-[10px] opacity-80">
+          Al ritmo actual: ~{{ game.hypoxiaTurnsLeft }} turnos de vida
         </span>
+      </div>
+
+      <!-- Cuerdas fijas: el avance agresivo es casi seguro mientras duran -->
+      <div
+        v-if="game.fixedRopeTurns > 0"
+        class="flex items-center justify-between px-3 py-2 rounded-xl border border-success/30 bg-success/5 text-xs text-success mt-1"
+      >
+        <span class="font-medium">Cuerdas fijas</span>
+        <span class="font-mono font-bold">{{ game.fixedRopeTurns }} turno{{ game.fixedRopeTurns === 1 ? '' : 's' }}</span>
+      </div>
+
+      <!-- Fatiga: cada avance agresivo seguido sube el riesgo de caída -->
+      <div
+        v-if="game.state?.player.consecutive_aggressive_actions && aggressiveFall !== null"
+        class="flex items-center justify-between px-3 py-2 rounded-xl border border-danger/20 bg-danger/5 text-xs text-danger mt-1"
+      >
+        <span class="font-medium">Fatiga acumulada</span>
+        <span class="font-mono font-bold">Caída {{ (aggressiveFall * 100).toFixed(0) }}%</span>
       </div>
     </div>
   </div>

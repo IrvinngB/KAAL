@@ -1,0 +1,319 @@
+# ============================================================================
+# MORS / KAAL — Balance del juego
+#
+# Fuente única de todos los números del motor. La leen:
+#   - el backend Python (app/balance.py → app/core/*)
+#   - mors-core en Rust (se incluye al compilar; también acepta overrides)
+#
+# Cambiar un valor aquí cambia el juego en ambos motores. Después de tocarlo:
+#   PYTHONPATH=mors-backend .venv/bin/python -m pytest mors-backend/tests -q
+#   (y recompilar mors-core: cd mors-core && maturin develop --release)
+#
+# Para experimentar sin tocar este archivo: MORS_BALANCE_FILE=/ruta/otro.toml
+# ============================================================================
+
+# --- Tiempo -----------------------------------------------------------------
+[time]
+day_length = 24          # turnos por día
+night_starts = 12        # turno % day_length >= night_starts → noche
+
+# --- Estado inicial (antes de aplicar el rol) -------------------------------
+[start]
+hp = 100.0
+stamina = 100.0
+body_temp = 37.0
+willpower = 100.0
+food_rations = 8
+gas_canisters = 3
+oxygen_tanks = 0
+rope_sections = 1
+oxygen_pct = 100.0
+
+# --- Altitudes ----------------------------------------------------------------
+[altitude]
+start = 5200.0
+summit = 8611.0
+death_zone = 8000.0
+high = 7000.0            # gran altura: drena oxígeno, peor comida, alucinaciones
+stamina_scale = 8000.0   # costo ∝ 1 + (altitud / stamina_scale)²
+
+# --- Costo de stamina -------------------------------------------------------
+# costo = base_cost × (1 + (alt/scale)²) × clima × oxígeno × voluntad × rol
+[stamina]
+base_cost = 12.0
+night_multiplier = 1.3
+
+# --- Oxígeno ------------------------------------------------------------------
+[oxygen]
+valve_open_mod = 0.75        # modificador de costo con la válvula abierta y O₂ > 0
+high_pct = 50.0              # O₂ > high_pct → high_pct_mod
+high_pct_mod = 0.8
+low_pct = 30.0               # O₂ < low_pct → low_pct_mod
+low_pct_mod = 1.4
+high_altitude_mult = 1.3     # ×1.3 sobre altitude.high (sin válvula abierta)
+drain_per_turn = 5.0         # % por turno con válvula abierta sobre altitude.high
+tank_refill = 30.0
+tank_willpower = 10.0
+
+# --- Voluntad ---------------------------------------------------------------
+[willpower]
+# Multiplicador al costo de stamina: primer tramo cuyo mínimo se cumpla.
+penalty_tiers = [[30.0, 1.0], [20.0, 1.05], [10.0, 1.15]]
+penalty_floor = 1.25
+# Decaimiento pasivo por turno
+decay_base = 0.5
+decay_per_km = 0.1           # por cada 1000 m sobre la altitud inicial
+decay_night = 0.3
+decay_per_death_zone_turn = 0.15
+decay_oxygen_factor = 0.5    # con oxígeno fluyendo, altitud y zona de la muerte pesan la mitad
+decay_whiteout = 1.0
+decay_max = 15.0
+death_zone_bonus = 15.0      # solo la primera vez que se entra
+
+# --- Temperatura corporal ---------------------------------------------------
+[body_temp]
+max = 38.0
+drop_base = 0.05
+drop_per_km = 0.03
+drop_per_weather = 0.08      # × (modificador de clima − 1)
+drop_night = 0.15
+route_reduction_per_turn = 0.015
+route_reduction_max = 0.08
+drop_max = 4.0
+hypothermia_threshold = 35.0
+hypothermia_hp_per_degree = 2.0
+
+# --- Hipoxia (presión de tiempo en altura) ---------------------------------
+# Cada turno a partir de altitude.high se pierde HP (el HP no se regenera).
+# Con oxígeno fluyendo, la pérdida se multiplica por oxygen_factor.
+# Si mata, la causa es DEAD_EDEMA (edema de altura).
+[hypoxia]
+hp_per_turn_high = 4.9
+hp_per_turn_death_zone = 9.7
+oxygen_factor = 0.5
+bad_weather_mult = 1.0       # tormenta/ventisca baja la presión: la hipoxia se multiplica
+
+# --- Daño pasivo ---------------------------------------------------------------
+[passive]
+exhaustion_hp = 5.0          # stamina en 0
+collapse_hp = 2.5            # stamina y voluntad en 0
+
+# --- Acciones ------------------------------------------------------------------
+[actions.advance_normal]
+altitude_gain = 150.0
+stamina_mult = 1.0
+blocked_stamina = 5.0        # whiteout sin cuerda: no avanza
+blocked_willpower = -5.0
+
+[actions.advance_aggressive]
+altitude_gain = 280.0
+stamina_mult = 1.8
+blocked_stamina = 5.0
+blocked_willpower = -8.0
+fixed_rope_stamina_mult = 0.6    # con cuerdas fijas (jumar) se trepa mucho más eficiente
+
+[actions.fall]
+# chance = (base + (cansancio × exhaustion_factor + consecutivas × consecutive_penalty) × clima)
+#          × (fixed_rope_mult si hay cuerdas fijas) × rol
+# cansancio = (stamina_máx − stamina) / stamina_máx
+base_chance = 0.05
+exhaustion_factor = 0.3
+consecutive_penalty = 0.08
+fixed_rope_mult = 0.1        # combo: asegurar ruta → avanzar agresivo casi sin riesgo
+damage_min = 20.0
+damage_range = 15.0
+
+[actions.secure_route]
+# Deja cuerdas fijas: route_turns incluye el turno en que se aseguran,
+# así que cubre los (route_turns − 1) avances siguientes.
+route_turns = 4
+stamina_mult = 0.6
+no_rope_stamina_mult = 0.3
+
+[actions.camp]
+recovery_default = 30.0
+recovery_clear = 40.0
+recovery_bad_weather = 15.0
+recovery_night_mult = 0.85
+willpower_with_food = 8.0
+willpower_without_food = 2.0
+recovery_without_food_mult = 0.5   # stamina recuperada al acampar sin comida (× recovery)
+temp_base = 3.0
+temp_gas_bonus = 2.0
+temp_bad_weather_penalty = 1.0
+temp_min = 1.0
+# Acampar en tormenta/whiteout sin gas
+lethal_temp = -4.0
+lethal_hp = -25.0
+lethal_willpower = -15.0
+
+[actions.eat]
+recovery_low = 20.0
+recovery_high = 15.0         # sobre altitude.high
+recovery_death_zone = 10.0
+willpower = 5.0
+
+[actions.descend]
+altitude_loss = 200.0
+stamina_mult = 0.3
+temp = 0.5
+willpower = -2.0
+
+[actions.rest]
+stamina = 10.0
+temp = 0.3
+willpower = -3.0
+
+# --- Clima ---------------------------------------------------------------------
+[weather.modifiers]
+CLEAR = 1.0
+CLOUDY = 1.2
+WIND = 1.5
+STORM = 2.0
+WHITEOUT = 3.0
+
+# Probabilidad de pasar de un clima (fila) a otro (orden CLEAR, CLOUDY, WIND, STORM, WHITEOUT)
+[weather.transitions]
+CLEAR    = [0.60, 0.25, 0.10, 0.04, 0.01]
+CLOUDY   = [0.20, 0.50, 0.20, 0.08, 0.02]
+WIND     = [0.10, 0.25, 0.40, 0.20, 0.05]
+STORM    = [0.05, 0.15, 0.35, 0.35, 0.10]
+WHITEOUT = [0.02, 0.08, 0.20, 0.40, 0.30]
+
+[weather.forecast]
+window = 3                   # turnos que se pronostican
+reliability_decay = 0.85     # cada turno más lejos, la fiabilidad se multiplica por esto
+penalty_death_zone = 0.15    # altitud > altitude.death_zone
+penalty_high = 0.08          # altitud > altitude.high
+penalty_night = 0.10
+penalty_bad_weather = 0.10
+
+# --- Eventos -------------------------------------------------------------------
+[events]
+base_chance = 0.15
+per_death_zone_turn = 0.05
+low_willpower_threshold = 30.0
+low_willpower_bonus = 0.05
+max_chance = 0.50
+second_wind_chance = 0.1
+second_wind_min_turns = 10
+frostbite_temp_threshold = 35.5
+
+# Pesos dentro de la zona de la muerte
+[events.weights.death_zone]
+HALLUCINATION = 0.35
+PULMONARY_EDEMA = 0.30       # antes 0.4: la muerte dependía demasiado de esta tirada
+FROSTBITE = 0.35
+
+# Pesos fuera de la zona de la muerte (cada uno solo entra si se cumple su condición)
+[events.weights.normal]
+DISTANT_AVALANCHE = 0.20
+PARTNER_VISION = 0.15
+EQUIPMENT_DROP = 0.15
+WIND_GUST = 0.25             # con WIND, STORM o WHITEOUT
+TENT_COLLAPSE = 0.20         # además, solo si la acción fue CAMP
+O2_REGULATOR_FAIL = 0.15     # solo si queda oxígeno
+HALLUCINATION = 0.10         # sobre altitude.high
+FROSTBITE = 0.20             # temperatura < frostbite_temp_threshold
+
+# Efectos de cada evento (lo que no aparece vale 0)
+[events.effects.DISTANT_AVALANCHE]
+willpower_delta = -15
+
+[events.effects.HALLUCINATION]
+willpower_delta = -20
+
+[events.effects.WIND_GUST]
+stamina_delta = -15
+
+[events.effects.O2_REGULATOR_FAIL]
+oxygen_delta = -100
+
+[events.effects.FROSTBITE]
+hp_delta = -10
+temp_delta = -2
+
+[events.effects.PULMONARY_EDEMA]
+hp_delta = -20
+stamina_delta = -30
+
+[events.effects.TENT_COLLAPSE]
+stamina_delta = -25
+temp_delta = -3
+
+[events.effects.PARTNER_VISION]
+willpower_delta = -5
+
+[events.effects.EQUIPMENT_DROP]
+rope_delta = -1
+
+[events.effects.SECOND_WIND]
+stamina_delta = 20
+willpower_delta = 10
+
+# --- Roles ---------------------------------------------------------------------
+# Calibrados (dic 2026) para que un jugador competente llegue a la cima:
+#   Easy 60 % · Normal 45 % · Medium 35 % · Hard 20 %
+# Palancas: tanques de oxígeno y cuerdas (grueso) y stamina_cost_multiplier
+# (fino, dentro de una banda que respeta la identidad: Sherpa el más eficiente,
+# Clásico el menos). Los bonus de hp/stamina/willpower suben el MÁXIMO de cada stat.
+# Ver mors-core/README.md → "Calibración" y bench/calibrate.py.
+[roles.sherpa]
+display_name = "Sherpa"
+difficulty = "Easy"
+hp_delta = 5
+stamina_delta = 15
+willpower_delta = -5
+stamina_cost_multiplier = 0.84
+starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 2, rope_sections = 2 }
+special_ability = "sherpa_fall_resistance"
+ability_params = { fall_chance_multiplier = 0.7 }
+description = "Guía de montaña experimentado. Más eficiente físicamente, pero con menor fuerza de voluntad."
+
+[roles.clasico]
+display_name = "Alpinista Clásico"
+difficulty = "Hard"
+hp_delta = 5
+stamina_delta = 5
+willpower_delta = 5
+stamina_cost_multiplier = 1.13
+starting_equipment = {}
+special_ability = "none"
+ability_params = {}
+description = "El purista. Buenos stats en todo, pero sin red de seguridad ni habilidad especial."
+
+[roles.investigador]
+display_name = "Investigador"
+difficulty = "Medium"
+hp_delta = -5
+stamina_delta = -5
+willpower_delta = 15
+stamina_cost_multiplier = 0.98
+starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 0, rope_sections = 3 }   # sube aclimatado, sin O₂ embotellado extra
+special_ability = "investigator_forecast"
+ability_params = { forecast_reliability_bonus = 0.25, forecast_window_bonus = 2, hypoxia_mult = 0.7 }
+description = "Científico de altura. Lee el clima y entiende lo que la altura le hace al cuerpo. Leve penalización física."
+
+[roles.tecnico]
+display_name = "Escalador Técnico"
+difficulty = "Normal"
+hp_delta = 0
+stamina_delta = 0
+willpower_delta = 0
+stamina_cost_multiplier = 0.87
+starting_equipment = { food_rations = 2, gas_canisters = 3, oxygen_tanks = 1, rope_sections = 4 }
+special_ability = "tecnico_altitude_discount"
+ability_params = { altitude_threshold = 7000, stamina_discount = 0.90 }
+description = "Especialista en terreno vertical. Equipado para lo técnico, más eficiente en altura."
+
+[roles.medico]
+display_name = "Médico de Expedición"
+difficulty = "Medium"
+hp_delta = -5
+stamina_delta = -10
+willpower_delta = 15
+stamina_cost_multiplier = 0.97
+starting_equipment = { food_rations = 4, gas_canisters = 2, oxygen_tanks = 1, rope_sections = 3 }
+special_ability = "medico_free_heal"
+ability_params = { free_heal_amount = 15, hp_event_mitigation = 0.20 }
+description = "Doctor de montaña. Sabe mantenerse vivo cuando el cuerpo falla."

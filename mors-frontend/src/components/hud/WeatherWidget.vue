@@ -12,6 +12,17 @@ const weatherLabel: Record<string, string> = {
   WHITEOUT: 'Ventisca',
 }
 
+// Ventana de pronóstico: 3 turnos (5 para el Investigador). La fiabilidad baja con la distancia.
+const forecastWindow = computed(() => game.state?.forecast_window ?? [])
+
+function slotColor(reliability: number): string {
+  if (reliability > 0.8) return 'text-success'
+  if (reliability > 0.5) return 'text-warning'
+  return 'text-danger'
+}
+
+const badWeather = new Set(['STORM', 'WHITEOUT'])
+
 const reliabilityColor = computed(() => {
   const r = game.state?.forecast_reliability ?? 1
   if (r > 0.8) return 'text-success'
@@ -74,7 +85,27 @@ watch(() => game.state?.turn, (newTurn) => {
       
       <div>
         <p class="text-snow font-medium">{{ weatherLabel[game.state?.weather ?? 'CLEAR'] }}</p>
-        <p class="text-ice/50 text-xs">Pronóstico: {{ weatherLabel[game.state?.weather_forecast ?? 'CLEAR'] }}</p>
+        <p class="text-ice/50 text-xs">Próximo: {{ weatherLabel[game.state?.weather_forecast ?? 'CLEAR'] }}</p>
+      </div>
+    </div>
+
+    <!-- Ventana de pronóstico: planificar cuándo atacar la cumbre -->
+    <div v-if="forecastWindow.length > 1" class="flex flex-col gap-1">
+      <span class="text-[10px] uppercase tracking-[0.15em] text-ice/40">Próximos turnos</span>
+      <div class="grid gap-1" :style="{ gridTemplateColumns: `repeat(${forecastWindow.length}, minmax(0, 1fr))` }">
+        <div
+          v-for="(slot, i) in forecastWindow"
+          :key="i"
+          class="flex flex-col items-center rounded-lg border px-1 py-1 text-center"
+          :class="badWeather.has(slot.weather) ? 'border-danger/30 bg-danger/5' : 'border-white/5 bg-white/[0.02]'"
+          :title="`Turno +${i + 1}: ${weatherLabel[slot.weather]} (fiabilidad ${(slot.reliability * 100).toFixed(0)}%)`"
+        >
+          <span class="text-[9px] text-ice/40">+{{ i + 1 }}</span>
+          <span class="text-[10px] font-medium leading-tight" :class="badWeather.has(slot.weather) ? 'text-danger' : 'text-snow/80'">
+            {{ weatherLabel[slot.weather] }}
+          </span>
+          <span class="text-[9px] font-mono" :class="slotColor(slot.reliability)">{{ (slot.reliability * 100).toFixed(0) }}%</span>
+        </div>
       </div>
     </div>
 

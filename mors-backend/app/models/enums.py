@@ -1,5 +1,7 @@
 from enum import Enum
 
+from app import balance as _balance
+
 
 class ActionType(str, Enum):
     ADVANCE_NORMAL = "ADVANCE_NORMAL"
@@ -50,10 +52,5 @@ class EventType(str, Enum):
     SECOND_WIND = "SECOND_WIND"
 
 
-WEATHER_MODIFIERS = {
-    WeatherState.CLEAR: 1.0,
-    WeatherState.CLOUDY: 1.2,
-    WeatherState.WIND: 1.5,
-    WeatherState.STORM: 2.0,
-    WeatherState.WHITEOUT: 3.0,
-}
+# Alias del balance por defecto (app/balance.toml). El motor lee balance.CURRENT.
+WEATHER_MODIFIERS = {WeatherState(k): v for k, v in _balance.CURRENT.weather.modifiers.items()}
