@@ -215,7 +215,7 @@ pub fn aggressive_fall_chance(
 
 /// HP por turno de hipoxia a esta altitud.
 #[inline]
-pub fn hypoxia_rate(altitude: f64, oxygen_flowing: bool, weather: WeatherState, cfg: &Balance) -> f64 {
+pub fn hypoxia_rate(altitude: f64, oxygen_flowing: bool, weather: WeatherState, role_mult: f64, cfg: &Balance) -> f64 {
     if altitude < cfg.altitude.high {
         return 0.0;
     }
@@ -227,7 +227,7 @@ pub fn hypoxia_rate(altitude: f64, oxygen_flowing: bool, weather: WeatherState, 
     if oxygen_flowing {
         loss *= h.oxygen_factor;
     }
-    loss
+    loss * role_mult
 }
 
 fn process_action(
@@ -474,7 +474,7 @@ fn tick(s: &mut GameState, d: &mut TurnDeltas, is_night: bool, cfg: &Balance) {
 
     // Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
     if s.player.altitude >= cfg.altitude.high {
-        let loss = hypoxia_rate(s.player.altitude, oxygen_flowing, weather, cfg);
+        let loss = hypoxia_rate(s.player.altitude, oxygen_flowing, weather, cfg.role_mods(&s.role).hypoxia_mult, cfg);
         if loss > 0.0 {
             s.player.hp = f64::max(0.0, s.player.hp - loss);
             d.hp_delta -= loss;

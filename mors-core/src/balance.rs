@@ -280,6 +280,7 @@ pub struct RoleModifiers {
     pub forecast_reliability_bonus: f64,
     pub forecast_window_bonus: usize,
     pub hp_event_mitigation: f64,
+    pub hypoxia_mult: f64,
 }
 
 impl Default for RoleModifiers {
@@ -293,6 +294,7 @@ impl Default for RoleModifiers {
             forecast_reliability_bonus: 0.0,
             forecast_window_bonus: 0,
             hp_event_mitigation: 0.0,
+            hypoxia_mult: 1.0,
         }
     }
 }
@@ -431,6 +433,7 @@ impl Balance {
                 "investigator_forecast" => {
                     mods.forecast_reliability_bonus = p("forecast_reliability_bonus", 0.0);
                     mods.forecast_window_bonus = p("forecast_window_bonus", 0.0) as usize;
+                    mods.hypoxia_mult = p("hypoxia_mult", 1.0);
                 }
                 "none" => {}
                 other => return Err(format!("habilidad desconocida en roles.{id}: {other}")),

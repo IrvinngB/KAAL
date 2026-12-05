@@ -117,6 +117,7 @@ mod python {
             actions.set_item(*name, n)?;
         }
         d.set_item("action_counts", actions)?;
+        d.set_item("turns_high", r.turns_high)?;
         Ok(d)
     }
 

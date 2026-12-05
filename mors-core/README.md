@@ -106,6 +106,13 @@ Se atacaron los hallazgos de la calibración anterior:
 
 Hipoxia recalibrada a 4,9 / 9,7 HP por turno, y roles dentro de bandas de eficiencia que respetan su identidad (Sherpa ×0,84 < Técnico ×0,87 < Investigador ×0,96 < Médico ×0,97 < Clásico ×1,13). Validación con 1M partidas por rol: **59,9 · 45,4 · 34,5 · 35,1 · 20,1 %**.
 
+### Investigador: aclimatación
+
+Como el pronóstico no aporta, el Investigador pasó a ser **científico de altura**: además de la ventana de 5 turnos, la hipoxia le hace −30 % de daño (`hypoxia_mult = 0.7`). Ahora arranca sin tanques extra (sube aclimatado) y con ×0,98, recalibrado al 34,9 %.
+
+- **La habilidad vale ~9 pts:** con el mismo equipo y sin aclimatación ganaría el 26,0 %.
+- **No cambia la estrategia óptima:** el bot tuneado solo para el Investigador juega igual que el general, incluso con un umbral propio para acampar en altura. La ventaja es de **margen**: sobrevive a ventiscas y mala suerte que matan a otros roles. Con jugadores humanos eso pesa más que con un bot óptimo.
+
 ### Por qué el pronóstico todavía no aporta
 
 Se probaron ventanas de 1 a 5 turnos, tolerancia a turnos malos, esperar bajo 7000 u 8000 m, clima "de frentes" (menos persistente, tormentas en racha), frío y costo de stamina en tormenta, y un multiplicador de hipoxia por mal clima (`hypoxia.bad_weather_mult`, hasta ×4). En ningún caso el bot ganó más de 0,5 pts usando el pronóstico, ni siquiera con información perfecta (Investigador):
