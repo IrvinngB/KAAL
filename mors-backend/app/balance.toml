@@ -288,11 +288,11 @@ difficulty = "Medium"
 hp_delta = -5
 stamina_delta = -5
 willpower_delta = 15
-stamina_cost_multiplier = 0.96
-starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 2, rope_sections = 3 }
+stamina_cost_multiplier = 0.98
+starting_equipment = { food_rations = 2, gas_canisters = 2, oxygen_tanks = 0, rope_sections = 3 }   # sube aclimatado, sin O₂ embotellado extra
 special_ability = "investigator_forecast"
-ability_params = { forecast_reliability_bonus = 0.25, forecast_window_bonus = 2 }
-description = "Científico de altura. Entiende el clima mejor que nadie. Leve penalización física."
+ability_params = { forecast_reliability_bonus = 0.25, forecast_window_bonus = 2, hypoxia_mult = 0.7 }
+description = "Científico de altura. Lee el clima y entiende lo que la altura le hace al cuerpo. Leve penalización física."
 
 [roles.tecnico]
 display_name = "Escalador Técnico"

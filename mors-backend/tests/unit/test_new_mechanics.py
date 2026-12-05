@@ -177,3 +177,30 @@ class TestHypoxiaFeedback:
             new = client.post("/game/new", json={"role": "medico"}).json()
             assert new["previews"]["USE_FREE_HEAL"]["available"] is True
             assert new["previews"]["ADVANCE_AGGRESSIVE"]["fall_chance"] is not None
+
+
+# ---------------------------------------------------------------------------
+# Investigador: aclimatación
+# ---------------------------------------------------------------------------
+class TestInvestigadorAcclimatization:
+    def _at_altitude(self, role: str):
+        s = create_initial_state(role, seed=10)
+        s.player.altitude = 7300.0
+        s.weather = W.CLEAR
+        return s
+
+    def test_takes_less_hypoxia_damage(self):
+        mult = B.roles["investigador"].ability_params["hypoxia_mult"]
+        assert mult < 1
+        _, d_inv, _ = process(self._at_altitude("investigador"), A.REST)
+        _, d_cla, _ = process(self._at_altitude("clasico"), A.REST)
+        assert d_inv.hypoxia_delta == pytest.approx(d_cla.hypoxia_delta * mult)
+
+    def test_hud_rate_reflects_acclimatization(self):
+        s = resolve_turn(self._at_altitude("investigador"), A.REST, rng=_NoFall()).new_state
+        mult = B.roles["investigador"].ability_params["hypoxia_mult"]
+        assert s.hypoxia_per_turn == pytest.approx(B.hypoxia.hp_per_turn_high * mult)
+
+    def test_ability_text_mentions_it(self):
+        from app.models.roles_registry import ability_text
+        assert "hipoxia" in ability_text("investigador")

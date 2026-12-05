@@ -39,7 +39,11 @@ def ability_text(role_id: str, cfg: balance.Balance | None = None) -> str:
         case "investigator_forecast":
             window = cfg.weather.forecast.window + int(p.get("forecast_window_bonus", 0))
             bonus = p.get("forecast_reliability_bonus", 0) * 100
-            return f"Meteorólogo: pronóstico de {window} turnos y +{bonus:.0f}% de fiabilidad"
+            acclimatization = (1 - p.get("hypoxia_mult", 1)) * 100
+            text = f"Científico de altura: pronóstico de {window} turnos (+{bonus:.0f}% de fiabilidad)"
+            if acclimatization > 0:
+                text += f" y −{acclimatization:.0f}% de daño por hipoxia"
+            return text
         case "tecnico_altitude_discount":
             discount = (1 - p.get("stamina_discount", 1)) * 100
             return f"Técnica vertical: −{discount:.0f}% de stamina sobre {p.get('altitude_threshold', 0):.0f} m"

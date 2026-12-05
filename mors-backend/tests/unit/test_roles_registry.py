@@ -79,7 +79,8 @@ class TestRolesRegistry:
         assert inv.hp_delta == -5
         assert inv.stamina_delta == -5
         assert inv.willpower_delta == 15
-        assert inv.starting_equipment.get("oxygen_tanks", 0) >= 1
+        # Identidad: científico de altura, aclimatado (menos daño por hipoxia)
+        assert 0 < inv.ability_params["hypoxia_mult"] < 1
 
     def test_tecnico_has_altitude_discount(self):
         tec = ROLES["tecnico"]

@@ -65,7 +65,7 @@ VARIANT_CHANGES = {
     "roles": {
         "medico": {"ability_params": {"free_heal_amount": 30, "hp_event_mitigation": 0.1}},
         "sherpa": {"stamina_delta": 25, "hp_delta": -10},
-        "investigador": {"ability_params": {"forecast_reliability_bonus": 0.1, "forecast_window_bonus": 3}},
+        "investigador": {"ability_params": {"forecast_reliability_bonus": 0.1, "forecast_window_bonus": 3, "hypoxia_mult": 0.5}},
     },
     "start": {"food_rations": 6},
 }

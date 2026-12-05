@@ -113,7 +113,12 @@ def _set_forecast(state: GameState, queue: list[WeatherState], reliability: floa
 
 def _current_hypoxia(state: GameState) -> float:
     c = state.consumables
-    return hypoxia_rate(state.player.altitude, c.oxygen_valve_open and c.oxygen_pct > 0, WeatherState(state.weather))
+    return hypoxia_rate(
+        state.player.altitude,
+        c.oxygen_valve_open and c.oxygen_pct > 0,
+        WeatherState(state.weather),
+        role_modifiers(state.role).hypoxia_mult,
+    )
 
 
 def _hypoxia_warnings(before: GameState, after: GameState) -> list[str]:

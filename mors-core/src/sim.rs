@@ -159,6 +159,8 @@ pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64, cfg: &Balan
 pub struct SmartParams {
     /// Fuera de la zona de la muerte: acampar si la stamina baja de esto.
     pub camp_stamina: f64,
+    /// Igual, pero entre altitude.high y la zona de la muerte (< 0 = usar camp_stamina).
+    pub high_camp_stamina: f64,
     /// Avanzar agresivo solo con más stamina que esto.
     pub aggr_stamina: f64,
     /// Stamina mínima para entrar a la zona de la muerte.
@@ -192,6 +194,7 @@ impl Default for SmartParams {
     fn default() -> Self {
         Self {
             camp_stamina: 35.0,
+            high_camp_stamina: -1.0,
             aggr_stamina: 70.0,
             stage_stamina: 75.0,
             stage_force: 95.0,
@@ -217,6 +220,7 @@ impl SmartParams {
             let v: f64 = v.trim().parse().ok()?;
             match k.trim() {
                 "camp" => p.camp_stamina = v,
+                "highcamp" => p.high_camp_stamina = v,
                 "aggr" => p.aggr_stamina = v,
                 "stage" => p.stage_stamina = v,
                 "force" => p.stage_force = v,
@@ -394,7 +398,12 @@ fn smart_choose(k: &SmartParams, s: &GameState, cfg: &Balance) -> A {
     if p.body_temp < 35.5 && c.gas_canisters > 0 {
         return A::Camp;
     }
-    if p.stamina < k.camp_stamina {
+    let camp_at = if p.altitude >= cfg.altitude.high && k.high_camp_stamina >= 0.0 {
+        k.high_camp_stamina
+    } else {
+        k.camp_stamina
+    };
+    if p.stamina < camp_at {
         return recover();
     }
     if w == W::Storm {
@@ -418,7 +427,7 @@ fn smart_choose(k: &SmartParams, s: &GameState, cfg: &Balance) -> A {
 }
 
 pub fn play_game(role_id: &str, policy: Policy, seed: u64, cfg: &Balance) -> GameState {
-    play_game_counting(role_id, policy, seed, cfg, None)
+    play_game_counting(role_id, policy, seed, cfg, None, None)
 }
 
 /// Igual que `play_game`, sumando cuántas veces se eligió cada acción.
@@ -428,6 +437,7 @@ pub fn play_game_counting(
     seed: u64,
     cfg: &Balance,
     mut action_counts: Option<&mut [u64; 10]>,
+    mut turns_high: Option<&mut u64>,
 ) -> GameState {
     let mut rng = SplitMix64::new(seed);
     let mut s = new_game(role_id, &mut rng, cfg);
@@ -436,6 +446,11 @@ pub fn play_game_counting(
         let action = policy.choose(&s, cfg);
         if let Some(counts) = action_counts.as_deref_mut() {
             counts[action as usize] += 1;
+        }
+        if action != A::ToggleOxygen && s.player.altitude >= cfg.altitude.high {
+            if let Some(h) = turns_high.as_deref_mut() {
+                *h += 1;
+            }
         }
         if play_turn(&mut s, action, &mut rng, cfg).is_err() {
             // Los bots nunca eligen acciones inválidas; por seguridad, descansar.
@@ -461,13 +476,17 @@ pub struct SimSummary {
     pub death_causes: [u64; 5],
     /// Veces que el bot eligió cada acción (índice = ActionType as usize)
     pub action_counts: [u64; 10],
+    /// Turnos jugados a partir de altitude.high (donde pega la hipoxia)
+    pub turns_high: u64,
 }
 
 impl SimSummary {
     fn play(mut self, role_id: &str, policy: Policy, seed: u64, cfg: &Balance) -> Self {
         let mut counts = self.action_counts;
-        let s = play_game_counting(role_id, policy, seed, cfg, Some(&mut counts));
+        let mut high = 0u64;
+        let s = play_game_counting(role_id, policy, seed, cfg, Some(&mut counts), Some(&mut high));
         self.action_counts = counts;
+        self.turns_high += high;
         self.add_game(&s)
     }
 
@@ -506,6 +525,7 @@ impl SimSummary {
         for i in 0..10 {
             self.action_counts[i] += o.action_counts[i];
         }
+        self.turns_high += o.turns_high;
         self
     }
 }

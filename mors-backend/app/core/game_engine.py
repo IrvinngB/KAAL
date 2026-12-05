@@ -81,6 +81,7 @@ class RoleModifiers:
     forecast_reliability_bonus: float = 0.0
     forecast_window_bonus: int = 0
     hp_event_mitigation: float = 0.0
+    hypoxia_mult: float = 1.0          # Investigador: aclimatación (menos daño por hipoxia)
 
 
 def _oxygen_mod(oxygen_pct: float, altitude: float, valve_open: bool = False) -> float:
@@ -230,10 +231,16 @@ def aggressive_fall_chance(
     return chance * fall_chance_multiplier
 
 
-def hypoxia_rate(altitude: float, oxygen_flowing: bool, weather: WeatherState | None = None) -> float:
+def hypoxia_rate(
+    altitude: float,
+    oxygen_flowing: bool,
+    weather: WeatherState | None = None,
+    role_mult: float = 1.0,
+) -> float:
     """HP que se pierden por turno por hipoxia a esta altitud (0 bajo altitude.high).
 
     Con tormenta o ventisca la presión baja y la hipoxia se multiplica.
+    `role_mult` es la aclimatación del rol (Investigador < 1).
     """
     B = balance.CURRENT
     if altitude < B.altitude.high:
@@ -244,7 +251,7 @@ def hypoxia_rate(altitude: float, oxygen_flowing: bool, weather: WeatherState | 
         loss *= H.bad_weather_mult
     if oxygen_flowing:
         loss *= H.oxygen_factor
-    return loss
+    return loss * role_mult
 
 
 def _process_action(
@@ -529,7 +536,7 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
 
     # Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
     if state.player.altitude >= B.altitude.high:
-        hp_loss = hypoxia_rate(state.player.altitude, oxygen_flowing, weather)
+        hp_loss = hypoxia_rate(state.player.altitude, oxygen_flowing, weather, role_modifiers(state.role).hypoxia_mult)
         if hp_loss > 0:
             state.player.hp = max(0.0, state.player.hp - hp_loss)
             deltas.hp_delta -= hp_loss
@@ -588,6 +595,7 @@ def _build_mods(role_id: str) -> RoleModifiers:
         case RoleSpecialAbility.INVESTIGATOR_FORECAST:
             kw["forecast_reliability_bonus"] = params.get("forecast_reliability_bonus", 0.0)
             kw["forecast_window_bonus"] = int(params.get("forecast_window_bonus", 0))
+            kw["hypoxia_mult"] = params.get("hypoxia_mult", 1.0)
 
     return RoleModifiers(**kw)
 
