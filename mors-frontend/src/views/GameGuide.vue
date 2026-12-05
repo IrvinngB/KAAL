@@ -200,7 +200,7 @@ function onBack() {
                     <span class="text-xs font-bold text-snow">Avanzar Agresivo</span>
                     <span class="text-[9px] px-2 py-0.5 rounded bg-warning/10 text-warning border border-warning/10 font-bold uppercase">+280m • Riesgo Caída</span>
                   </div>
-                  <p class="text-ice/60 text-[10px] leading-relaxed">Avanza el doble pero con riesgo de sufrir una caída peligrosa.</p>
+                  <p class="text-ice/60 text-[10px] leading-relaxed">Avanza casi el doble. Sin cuerdas fijas, riesgo de caída peligrosa; con ellas, casi ninguno.</p>
                 </div>
               </div>
 
@@ -211,7 +211,7 @@ function onBack() {
                     <span class="text-xs font-bold text-snow">Asegurar Ruta</span>
                     <span class="text-[9px] px-2 py-0.5 rounded bg-danger/10 text-danger border border-danger/10 font-bold uppercase">Usa 1 Cuerda</span>
                   </div>
-                  <p class="text-ice/60 text-[10px] leading-relaxed">Instala cuerdas fijas para proteger los siguientes 3 turnos contra vientos y whiteouts.</p>
+                  <p class="text-ice/60 text-[10px] leading-relaxed">Instala cuerdas fijas: los 3 avances agresivos siguientes son casi seguros y cansan menos.</p>
                 </div>
               </div>
 
@@ -266,6 +266,24 @@ function onBack() {
               </div>
             </div>
           </div>
+
+          <!-- La altura mata: hipoxia y cuerdas fijas -->
+          <div class="glass p-5 rounded-xl border border-danger/20">
+            <h2 class="text-sm font-bold text-snow uppercase tracking-widest mb-3 flex items-center gap-2">
+              <span class="w-1.5 h-1.5 bg-danger rounded-full"></span>
+              La altura mata: no te quedes quieto
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-[11px] text-ice/70 leading-relaxed">
+              <div>
+                <p class="text-snow font-bold mb-1">Hipoxia</p>
+                <p>Desde los <span class="text-snow">7000 m</span> pierdes HP cada turno (≈5), y el doble en la zona de la muerte. Con la válvula de oxígeno abierta, la mitad. <span class="text-danger font-bold">El HP no se regenera</span>: descansa abajo, donde esperar es gratis, y arriba sube sin detenerte. El HUD muestra cuántos turnos te quedan al ritmo actual.</p>
+              </div>
+              <div>
+                <p class="text-snow font-bold mb-1">Cuerdas fijas</p>
+                <p><span class="text-snow">Asegurar Ruta</span> gasta una cuerda y deja cuerdas fijas para los 3 avances siguientes. Sobre ellas, el <span class="text-snow">Avance Agresivo</span> casi no tiene riesgo de caída y cansa menos: es la forma más rápida de cruzar la altura. Cada cuerda cuenta.</p>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- TAB 3: ENVIRONMENT -->
@@ -299,7 +317,7 @@ function onBack() {
               </div>
             </div>
             <p class="text-ice/50 text-[10px] mt-3 leading-relaxed">
-              <span class="text-snow font-bold">El pronóstico climático tiene un ~25% de error.</span> La confiabilidad se degrada con la altura y durante la noche. El rol Investigador compensa esto con un bonus pasivo permanente.
+              <span class="text-snow font-bold">El pronóstico climático tiene un ~25% de error.</span> La confiabilidad se degrada con la altura y durante la noche. Todos ven el pronóstico de los próximos 3 turnos; el Investigador ve 5, con más fiabilidad, y además está aclimatado: la hipoxia le pega un 30% menos.
             </p>
           </div>
 
