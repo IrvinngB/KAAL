@@ -326,6 +326,7 @@ def _process_action(
                     deltas.willpower_delta = A.camp.willpower_with_food
                 else:
                     deltas.willpower_delta = A.camp.willpower_without_food  # Rest still helps willpower even without food
+                    deltas.stamina_delta *= A.camp.recovery_without_food_mult  # sin comida se recupera menos
 
                 if has_gas_for_camp:
                     new_state.consumables.gas_canisters -= 1
@@ -476,6 +477,18 @@ def _tick(state: GameState, deltas: TurnDeltas, is_night: bool) -> None:
     # Clamp values
     state.player.body_temp = max(0.0, min(B.body_temp.max, state.player.body_temp))
     state.player.willpower = max(0.0, min(100.0, state.player.willpower))
+
+    # Hipoxia: el tiempo en altura desgasta. El oxígeno la reduce.
+    if state.player.altitude >= B.altitude.high:
+        H = B.hypoxia
+        hp_loss = H.hp_per_turn_death_zone if state.player.altitude >= B.altitude.death_zone else H.hp_per_turn_high
+        if oxygen_flowing:
+            hp_loss *= H.oxygen_factor
+        if hp_loss > 0:
+            state.player.hp = max(0.0, state.player.hp - hp_loss)
+            deltas.hp_delta -= hp_loss
+            if state.player.hp <= 0 and state.death_cause is None:
+                state.death_cause = DeathCause.DEAD_EDEMA
 
     _apply_passive_damage(state, deltas)
 

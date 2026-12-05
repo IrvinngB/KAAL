@@ -108,6 +108,12 @@ class BodyTempCfg(_Section):
     hypothermia_hp_per_degree: float
 
 
+class HypoxiaCfg(_Section):
+    hp_per_turn_high: float = Field(ge=0)
+    hp_per_turn_death_zone: float = Field(ge=0)
+    oxygen_factor: float = Field(ge=0)
+
+
 class PassiveCfg(_Section):
     exhaustion_hp: float
     collapse_hp: float
@@ -143,6 +149,7 @@ class CampCfg(_Section):
     recovery_night_mult: float
     willpower_with_food: float
     willpower_without_food: float
+    recovery_without_food_mult: float = Field(ge=0)
     temp_base: float
     temp_gas_bonus: float
     temp_bad_weather_penalty: float
@@ -266,6 +273,7 @@ class Balance(_Section):
     oxygen: OxygenCfg
     willpower: WillpowerCfg
     body_temp: BodyTempCfg
+    hypoxia: HypoxiaCfg
     passive: PassiveCfg
     actions: ActionsCfg
     weather: WeatherCfg

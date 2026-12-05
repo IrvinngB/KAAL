@@ -92,6 +92,9 @@ El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para ani
 - **Weather modifiers:** CLEAR=1.0, CLOUDY=1.2, WIND=1.5, STORM=2.0, WHITEOUT=3.0
 - **Noche (turno % 24 >= 12):** penalty 1.3×, forecast reliability −0.10
 - **Willpower:** <30 → +5%, <20 → +15%, <10 → +25% stamina cost
+- **Hipoxia (presión de tiempo):** desde 7000 m se pierden 3 HP/turno (6 en la zona de la muerte); con oxígeno fluyendo, la mitad. El HP no se regenera. Si mata → `DEAD_EDEMA`
+- **Comida como reloj:** acampar sin comida recupera la mitad de stamina
+- **Dificultad calibrada** (bot experto): Sherpa 60 % · Técnico 45 % · Investigador 35 % · Médico 35 % · Clásico 20 %. `tests/parity/test_calibration.py` falla si el balance se aleja ±2,5 pts; para cambiar la dificultad a propósito usá `bench/calibrate.py`
 - **TOGGLE_OXYGEN es libre:** no pasa el turno, no avanza clima, no tira evento, no cuenta en la zona de la muerte
 - **`death_cause` solo existe si el jugador está muerto** (invariante del motor)
 - **HP llega a 0:** muerte. Causa según contexto (DEAD_EXHAUSTION, DEAD_COLD, DEAD_FALL…)

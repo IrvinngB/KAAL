@@ -128,24 +128,93 @@ pub fn play_turn(s: &mut GameState, action: A, rng: &mut SplitMix64, cfg: &Balan
 // ---------------------------------------------------------------------------
 // Bots (idénticos a bench/sim_py.py)
 // ---------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Parámetros del bot `smart` (todos ajustables desde el nombre de la política).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmartParams {
+    /// Fuera de la zona de la muerte: acampar si la stamina baja de esto.
+    pub camp_stamina: f64,
+    /// Avanzar agresivo solo con más stamina que esto.
+    pub aggr_stamina: f64,
+    /// Stamina mínima para entrar a la zona de la muerte.
+    pub stage_stamina: f64,
+    /// Con esta stamina se entra a la zona de la muerte aunque el pronóstico sea malo.
+    pub stage_force: f64,
+    /// Dentro de la zona de la muerte: recuperarse si la stamina baja de esto.
+    pub dz_min_stamina: f64,
+    /// Dentro de la zona de la muerte, con mal clima: avanzar igual si hay al menos esta stamina.
+    pub dz_bad_weather_push: f64,
+    /// Asegurar la ruta desde esta altitud (si sobra cuerda).
+    pub secure_from: f64,
+    /// false = ignora el pronóstico y asume que el clima actual se mantiene.
+    pub use_forecast: bool,
+}
+
+impl Default for SmartParams {
+    fn default() -> Self {
+        Self {
+            camp_stamina: 35.0,
+            aggr_stamina: 70.0,
+            stage_stamina: 75.0,
+            stage_force: 95.0,
+            dz_min_stamina: 25.0,
+            dz_bad_weather_push: 45.0,
+            secure_from: 7500.0,
+            use_forecast: true,
+        }
+    }
+}
+
+impl SmartParams {
+    fn parse(spec: &str, use_forecast: bool) -> Option<Self> {
+        let mut p = SmartParams { use_forecast, ..Default::default() };
+        for kv in spec.split(',').filter(|x| !x.is_empty()) {
+            let (k, v) = kv.split_once('=')?;
+            let v: f64 = v.trim().parse().ok()?;
+            match k.trim() {
+                "camp" => p.camp_stamina = v,
+                "aggr" => p.aggr_stamina = v,
+                "stage" => p.stage_stamina = v,
+                "force" => p.stage_force = v,
+                "dzmin" => p.dz_min_stamina = v,
+                "dzpush" => p.dz_bad_weather_push = v,
+                "secure" => p.secure_from = v,
+                _ => return None,
+            }
+        }
+        Some(p)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Policy {
     Balanced,
     Rush,
+    /// Bot competente: usa el pronóstico para decidir cuándo entrar a la zona
+    /// de la muerte y empuja a la cima una vez dentro.
+    Smart(SmartParams),
 }
 
 impl Policy {
+    /// "balanced", "rush", "smart", "smart_blind" o "smart:camp=30,aggr=75,...".
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "balanced" => Some(Policy::Balanced),
             "rush" => Some(Policy::Rush),
-            _ => None,
+            _ => {
+                let (name, spec) = s.split_once(':').unwrap_or((s, ""));
+                match name {
+                    "smart" => SmartParams::parse(spec, true).map(Policy::Smart),
+                    "smart_blind" => SmartParams::parse(spec, false).map(Policy::Smart),
+                    _ => None,
+                }
+            }
         }
     }
 
-    pub fn choose(self, s: &GameState) -> A {
+    pub fn choose(self, s: &GameState, cfg: &Balance) -> A {
         let (p, c, w) = (&s.player, &s.consumables, s.weather);
         match self {
+            Policy::Smart(k) => smart_choose(&k, s, cfg),
             Policy::Balanced => {
                 if s.role == "medico" && !s.free_heal_used && p.hp < 60.0 {
                     return A::UseFreeHeal;
@@ -203,12 +272,89 @@ impl Policy {
 }
 
 /// Juega una partida completa y devuelve el estado final.
+fn smart_choose(k: &SmartParams, s: &GameState, cfg: &Balance) -> A {
+    let (p, c, w) = (&s.player, &s.consumables, s.weather);
+    let forecast_bad = if k.use_forecast { s.weather_forecast.is_bad() } else { w.is_bad() };
+    let can_camp_safely = !w.is_bad() || c.gas_canisters > 0;
+
+    let is_medico = cfg.role(&s.role).is_some_and(|r| r.is_medico);
+    if is_medico && !s.free_heal_used && p.hp < 60.0 {
+        return A::UseFreeHeal;
+    }
+    if p.altitude >= cfg.altitude.high {
+        if c.oxygen_pct <= 0.0 && c.oxygen_tanks > 0 {
+            return A::UseOxygen;
+        }
+        if c.oxygen_pct > 0.0 && !c.oxygen_valve_open {
+            return A::ToggleOxygen;
+        }
+    }
+    let recover = || {
+        if c.food_rations > 0 && (w.is_bad() && c.gas_canisters == 0) {
+            A::Eat
+        } else if can_camp_safely {
+            A::Camp
+        } else if c.food_rations > 0 {
+            A::Eat
+        } else {
+            A::Rest
+        }
+    };
+    if w == W::Whiteout && c.rope_sections == 0 {
+        return if p.stamina < 80.0 { recover() } else { A::Rest };
+    }
+
+    // --- Zona de la muerte: cada turno sube la probabilidad de eventos. Empujar.
+    if p.altitude >= cfg.altitude.death_zone {
+        if p.stamina < k.dz_min_stamina {
+            return if c.food_rations > 0 { A::Eat } else { recover() };
+        }
+        if w.is_bad() && p.stamina < k.dz_bad_weather_push {
+            return if c.food_rations > 0 { A::Eat } else { recover() };
+        }
+        let remaining = cfg.altitude.summit - p.altitude;
+        if w == W::Clear
+            && p.stamina > k.aggr_stamina
+            && p.consecutive_aggressive_actions < 2
+            && remaining > cfg.actions.advance_normal.altitude_gain
+        {
+            return A::AdvanceAggressive;
+        }
+        return A::AdvanceNormal;
+    }
+
+    // --- Antes de la zona de la muerte
+    if p.body_temp < 35.5 && c.gas_canisters > 0 {
+        return A::Camp;
+    }
+    if p.stamina < k.camp_stamina {
+        return recover();
+    }
+    if w == W::Storm {
+        return if c.gas_canisters > 0 { A::Camp } else { A::Rest };
+    }
+    // Campamento alto: entrar a la zona de la muerte solo descansado y con buen pronóstico.
+    if p.altitude + cfg.actions.advance_normal.altitude_gain >= cfg.altitude.death_zone
+        && p.stamina < k.stage_force
+        && (p.stamina < k.stage_stamina || forecast_bad)
+    {
+        return if can_camp_safely { A::Camp } else { A::Rest };
+    }
+    if p.altitude >= k.secure_from && s.route_secured == 0 && c.rope_sections > 1 {
+        return A::SecureRoute;
+    }
+    if w == W::Clear && !forecast_bad && p.stamina > k.aggr_stamina && p.consecutive_aggressive_actions < 2 {
+        return A::AdvanceAggressive;
+    }
+    A::AdvanceNormal
+}
+
 pub fn play_game(role_id: &str, policy: Policy, seed: u64, cfg: &Balance) -> GameState {
     let mut rng = SplitMix64::new(seed);
     let mut s = new_game(role_id, &mut rng, cfg);
     let mut steps = 0;
     while s.status == SessionStatus::Alive && s.turn < MAX_TURNS && steps < MAX_TURNS * 3 {
-        let action = policy.choose(&s);
+        let action = policy.choose(&s, cfg);
         if play_turn(&mut s, action, &mut rng, cfg).is_err() {
             // Los bots nunca eligen acciones inválidas; por seguridad, descansar.
             play_turn(&mut s, A::Rest, &mut rng, cfg).expect("REST siempre es válida");
