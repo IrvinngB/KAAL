@@ -10,8 +10,8 @@ const game = useGameStore()
 const { startOrResume } = useGameLoop()
 const router = useRouter()
 
-// Respaldo si no hay WebGL: foto (docs/brief-imagenes.md → "menu-k2") o fondo liso.
-const heroImage = '/images/menu-k2.jpg'
+// Respaldo si no hay WebGL: una captura de la misma escena.
+const heroImage = '/images/k2-respaldo.jpg'
 
 // En pantallas anchas la montaña se corre a la derecha para dejarle la izquierda al texto.
 const shift = ref(0)
@@ -24,15 +24,6 @@ onMounted(() => {
   window.addEventListener('resize', updateShift)
 })
 onBeforeUnmount(() => window.removeEventListener('resize', updateShift))
-
-// Nieve: posiciones fijas por partícula (no se recalculan en cada render)
-const flakes = Array.from({ length: 36 }, () => ({
-  left: `${Math.random() * 100}%`,
-  delay: `${Math.random() * 10}s`,
-  duration: `${8 + Math.random() * 14}s`,
-  size: `${Math.random() * 2 + 1}px`,
-  opacity: Math.random() * 0.5 + 0.2,
-}))
 
 function onStart() {
   router.push('/role-selection')
@@ -47,35 +38,19 @@ async function onContinue() {
 <template>
   <div class="relative min-h-screen overflow-hidden bg-abyss text-snow">
     <!-- K2 en 3D (relieve real) + velo para que el texto siempre se lea -->
-    <div class="absolute inset-0 max-sm:top-[18vh] max-sm:opacity-60" aria-hidden="true">
-      <K2Mountain variant="hero" :shift="shift" :labels="shift > 0" label="Relieve 3D del K2 con la ruta Abruzzi">
+    <div class="absolute inset-0" aria-hidden="true">
+      <K2Mountain variant="hero" weather="WIND" night :shift="shift" :labels="shift > 0" label="Relieve 3D del K2 con la ruta Abruzzi">
         <template #fallback>
           <div
-            class="absolute inset-0 bg-cover bg-[position:70%_center]"
+            class="absolute inset-0 bg-cover bg-center"
             :style="{ backgroundImage: `url(${heroImage})` }"
           />
         </template>
       </K2Mountain>
     </div>
     <div class="absolute inset-0 pointer-events-none bg-gradient-to-r from-abyss via-abyss/60 via-35% to-transparent" aria-hidden="true" />
+    <div class="absolute inset-0 pointer-events-none bg-abyss/45 sm:hidden" aria-hidden="true" />
     <div class="absolute inset-0 pointer-events-none bg-gradient-to-t from-abyss via-transparent via-30% to-abyss/50" aria-hidden="true" />
-
-    <!-- Nieve -->
-    <div class="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-      <div
-        v-for="(f, i) in flakes"
-        :key="i"
-        class="snow-particle"
-        :style="{
-          left: f.left,
-          animationDelay: f.delay,
-          animationDuration: f.duration,
-          width: f.size,
-          height: f.size,
-          opacity: f.opacity,
-        }"
-      />
-    </div>
 
     <main class="relative z-10 min-h-screen flex flex-col justify-between gap-12 px-6 py-8 md:px-16 md:py-12 max-w-6xl">
       <!-- Encabezado tipo ficha de expedición -->

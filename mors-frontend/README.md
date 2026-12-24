@@ -32,26 +32,11 @@ Template Vue → DOM
 
 ### RF-10 — Interfaz de Usuario
 
-**Stats siempre visibles (3 columnas en desktop ≥1024px):**
+La montaña es el tablero: el K2 en 3D ocupa toda la pantalla y el HUD va arriba y abajo. Detalle en `docs/partida.md`.
 
-- Columna izquierda: `StatsPanel`, `AltitudeIndicator`, `WeatherWidget`
-- Columna central: `NarrativeLog`, `ResourceGrid`
-- Columna derecha: `ActionPanel`
-
-**Barras de stats (StatBar):**
-- Color semántico: HP=danger, Stamina=warning, Temp=glacier/normal/success, Willpower=peak
-- Temperatura usa óptimal=37°C → verde si ≈37, rojo si se aleja
-- Transición animada de 500ms en cambios de ancho
-
-**Altitud (AltitudeIndicator):**
-- Barra vertical 5200m → 8611m
-- Zona de la Muerte marcada en rojo desde 8000m
-- Indicador de posición actual
-
-**Clima (WeatherWidget):**
-- Icono por estado (☀️ ☁️ 💨 ⛈️ 🌫️)
-- Clima real + pronóstico + % fiabilidad
-- Color del fiabilidad: >80% verde, 50-80% warning, <50% danger
+- **Arriba (`MountainPanel`):** zona, turno, metros que faltan para la cima como "vida" del K2 y ventana de pronóstico.
+- **Centro (`K2Mountain`):** ruta, escalador, vista previa del avance, clima y hora.
+- **Abajo:** `VitalsPanel`, `OxygenValve` y `ActionDeck`. En móvil todo entra sin scroll en 360 × 740.
 
 ### RF-10.5 — Animación de Deltas
 
@@ -97,8 +82,8 @@ router.push('/game')
 ### Turno
 
 ```
-ActionPanel (click) → useGameLoop.executeAction(action)
-    ↓ acciones costosas (ADVANCE_AGGRESSIVE, SECURE_ROUTE, CAMP)
+ActionDeck (click) → useGameLoop.executeAction(action)
+    ↓ solo lo que puede matarte (`confirmationFor` en utils/turnRules.ts)
     ├─ openConfirm() → ConfirmModal visible
     └─ direct → gameStore.takeTurn(action) → POST /game/turn
     ↓
@@ -127,25 +112,28 @@ mors-frontend/
 │   │   └── useAnimatedStats.ts     # RAF interpolation de deltas
 │   ├── views/
 │   │   ├── MainMenu.vue           # Nueva Partida / Continuar
-│   │   ├── GameView.vue           # Layout 3 columnas, muerte zona, routing
+│   │   ├── GameView.vue           # La partida: HUD sobre el K2 en 3D
 │   │   ├── SummitView.vue         # Victoria
 │   │   └── GameOver.vue           # Derrota + epitafio
 │   └── components/
 │       ├── hud/
-│       │   ├── StatsPanel.vue         # HP / Stamina / Temp / Willpower
-│       │   ├── AltitudeIndicator.vue  # Barra vertical + zona de muerte
-│       │   ├── WeatherWidget.vue     # Clima + forecast + fiabilidad
-│       │   └── TurnCounter.vue     # Turno + indicador día/noche
+│       │   ├── MountainPanel.vue      # Zona, metros que faltan, pronóstico
+│       │   ├── VitalsPanel.vue        # HP / Stamina / Temp / Voluntad + vista previa
+│       │   ├── OxygenValve.vue        # % de O₂ y válvula
+│       │   └── HypoxiaAlert.vue       # HP por turno que cuesta la altura
 │       ├── gameplay/
-│       │   ├── ActionPanel.vue     # Botones de acciones con DOUBT state
-│       │   ├── ResourceGrid.vue    # Comida / Gas / Cuerda / O₂
-│       │   └── EventBanner.vue      # Notificación de evento aleatorio
+│       │   ├── ActionDeck.vue         # Acciones con costo, riesgo y existencias
+│       │   ├── icons.ts               # Pack de iconos
+│       │   └── EventBanner.vue        # Notificación de evento aleatorio
 │       ├── narrative/
-│       │   └── NarrativeLog.vue   # Bitácora con scroll
+│       │   ├── LogCaption.vue         # Lo último que pasó
+│       │   ├── LogDrawer.vue          # Panel lateral
+│       │   └── NarrativeLog.vue       # Bitácora completa
+│       ├── terrain/
+│       │   └── K2Mountain.vue         # K2 en 3D (docs/terreno-3d.md)
 │       └── shared/
-│           ├── StatBar.vue         # Barra reutilizable con color semántico
-│           ├── DeltaIndicator.vue # Número animado +/-
-│           └── ConfirmModal.vue   # Modal de confirmación
+│           ├── GameIcon.vue
+│           └── ConfirmModal.vue
 ├── vite.config.ts                 # Vue + Tailwind (@tailwindcss/vite plugin)
 └── src/assets/main.css            # @import "tailwindcss" + @theme custom colors
 ```

@@ -1,178 +1,156 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+/**
+ * La partida: el K2 es el tablero. Arriba, la montaña (cuánto le queda y qué prepara);
+ * abajo, vos (vitales y acciones). Diseño en docs/partida.md.
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
 import { useUiStore } from '@/stores/uiStore'
 import { useGameLoop } from '@/composables/useGameLoop'
-import StatsPanel from '@/components/hud/StatsPanel.vue'
-import AltitudeIndicator from '@/components/hud/AltitudeIndicator.vue'
-import WeatherWidget from '@/components/hud/WeatherWidget.vue'
-import TurnCounter from '@/components/hud/TurnCounter.vue'
-import ActionPanel from '@/components/gameplay/ActionPanel.vue'
-import ResourceGrid from '@/components/gameplay/ResourceGrid.vue'
+import MountainPanel from '@/components/hud/MountainPanel.vue'
+import VitalsPanel from '@/components/hud/VitalsPanel.vue'
+import OxygenValve from '@/components/hud/OxygenValve.vue'
+import HypoxiaAlert from '@/components/hud/HypoxiaAlert.vue'
+import ActionDeck from '@/components/gameplay/ActionDeck.vue'
 import EventBanner from '@/components/gameplay/EventBanner.vue'
-import NarrativeLog from '@/components/narrative/NarrativeLog.vue'
+import LogCaption from '@/components/narrative/LogCaption.vue'
+import LogDrawer from '@/components/narrative/LogDrawer.vue'
 import ConfirmModal from '@/components/shared/ConfirmModal.vue'
+import K2Mountain from '@/components/terrain/K2Mountain.vue'
+import type { ActionType, WeatherState } from '@/api/types'
+import { signed, WEATHER_LABEL } from '@/utils/turnRules'
 
 const router = useRouter()
 const game = useGameStore()
 const ui = useUiStore()
 const { confirmAction, startFresh } = useGameLoop()
 
-const isStormy = computed(() => {
-  const w = game.state?.weather
-  return w === 'STORM' || w === 'WHITEOUT'
+// ----- Vista previa de la acción elegida -----
+const selected = ref<ActionType>('ADVANCE_NORMAL')
+const preview = computed(() => {
+  const p = game.previews[selected.value]
+  return p?.available ? p : null
 })
+const altitudeGain = computed(() => preview.value?.altitude_delta ?? 0)
+const previewAltitude = computed(() => (altitudeGain.value ? game.altitude + altitudeGain.value : null))
+
+// ----- El pronóstico miente: avisar cuando el clima real no fue el anunciado -----
+const surprise = ref<WeatherState | null>(null)
+let expected: WeatherState | null = null
+let surpriseTimer: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => game.state?.turn,
+  () => {
+    const s = game.state
+    if (!s) return
+    clearTimeout(surpriseTimer)
+    surprise.value = expected && s.weather !== expected ? s.weather : null
+    if (surprise.value) surpriseTimer = setTimeout(() => (surprise.value = null), 5000)
+    expected = s.weather_forecast
+  },
+  { immediate: true },
+)
+
+// ----- Lo que tapa el HUD: la escena encuadra la ruta en el resto -----
+const header = ref<InstanceType<typeof MountainPanel> | null>(null)
+const dock = ref<HTMLElement | null>(null)
+const insets = ref({ top: 116, bottom: 236 })
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  const top = header.value?.$el as HTMLElement | undefined
+  if (!top || !dock.value) return
+  observer = new ResizeObserver(() => {
+    insets.value = { top: top.offsetHeight, bottom: dock.value?.offsetHeight ?? 0 }
+  })
+  observer.observe(top)
+  observer.observe(dock.value)
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  clearTimeout(surpriseTimer)
+})
+
+const logOpen = ref(false)
 
 async function onNewGame() {
   await game.endGame()
-  localStorage.removeItem('mors_session_id')
   await startFresh()
 }
 
+/** La partida queda guardada: "Continuar" la retoma desde el menú. */
 function onGoToMenu() {
-  game.endGame()
   router.push('/')
 }
 </script>
 
 <template>
-  <div
-    class="min-h-screen text-snow flex flex-col relative overflow-hidden"
-    :class="[
-      game.inDeathZone
-        ? 'bg-gradient-to-b from-peak via-mors to-death-zone/20 death-zone-inset'
-        : game.isNight
-          ? 'bg-gradient-to-b from-abyss via-[#08081a] to-peak/10'
-          : 'bg-gradient-to-b from-abyss via-mors to-peak/20',
-      game.willpowerState === 'DESPAIR' ? 'despair-overlay' : '',
-      isStormy ? 'storm-shake' : '',
-    ]"
-  >
-    <!-- Death zone: thin red border at top -->
-    <div
-      v-if="game.inDeathZone"
-      class="absolute top-0 left-0 right-0 h-px bg-danger/60 animate-pulse z-50"
-    />
-
-    <!-- Night overlay: enhanced vignette -->
-    <div
-      v-if="game.isNight"
-      class="absolute inset-0 pointer-events-none night-vignette"
-    />
-
-    <!-- Death zone: snow particles -->
-    <div v-if="game.inDeathZone" class="absolute inset-0 pointer-events-none overflow-hidden opacity-30">
-      <div
-        v-for="i in 60"
-        :key="i"
-        class="snow-particle"
-        :style="{
-          left: `${Math.random() * 100}%`,
-          animationDelay: `${Math.random() * 5}s`,
-          animationDuration: `${3 + Math.random() * 5}s`,
-          width: `${Math.random() < 0.3 ? 3 : 2}px`,
-          height: `${Math.random() < 0.3 ? 3 : 2}px`,
-        }"
-      />
+  <div class="relative min-h-dvh xl:h-dvh flex flex-col overflow-hidden bg-abyss text-snow" :class="{ 'is-despair': game.willpowerState === 'DESPAIR' }">
+    <div class="mountain absolute inset-0">
+      <K2Mountain
+        variant="board"
+        interactive
+        :altitude="game.altitude"
+        :preview-altitude="previewAltitude"
+        :weather="game.state?.weather"
+        :night="game.isNight"
+        :insets="insets"
+        :label="`El K2 en 3D. Estás a ${Math.round(game.altitude)} metros en la ruta Abruzzi.`"
+      >
+        <template #climber>
+          <span class="font-display font-extrabold text-[23px] xl:text-[28px] leading-none">{{ Math.round(game.altitude) }} m</span>
+          <span v-if="altitudeGain" class="font-mono text-[13px] xl:text-sm text-signal-soft">{{ signed(altitudeGain) }}</span>
+        </template>
+        <template #fallback>
+          <div class="absolute inset-0 bg-peak bg-cover bg-center bg-[url(/images/k2-respaldo.jpg)]" />
+        </template>
+      </K2Mountain>
     </div>
 
-    <!-- Despair: desaturating overlay -->
-    <div
-      v-if="game.willpowerState === 'DESPAIR'"
-      class="absolute inset-0 pointer-events-none bg-danger/5 mix-blend-color-burn"
-    />
-
-    <EventBanner />
     <ConfirmModal @confirm="confirmAction" @cancel="ui.closeConfirm" />
+    <LogDrawer v-model:open="logOpen" />
 
-    <!-- Header -->
-    <header class="relative z-10 flex items-center justify-between px-6 py-3 glass-strong border-b border-white/5">
-      <button
-        class="text-sm text-ice hover:text-snow transition-colors duration-200 flex items-center gap-2"
-        @click="onGoToMenu"
-      >
-        <span class="text-lg">←</span>
-        <span class="hidden sm:inline">Menú</span>
-      </button>
+    <MountainPanel ref="header" :altitude-gain="altitudeGain" @menu="onGoToMenu" />
 
-      <div class="flex items-center gap-3">
-        <span
-          v-if="game.currentRole"
-          class="text-xs px-2 py-0.5 rounded-full bg-ice/10 text-ice border border-ice/20 font-medium tracking-wide"
-        >
-          {{ game.roleDisplayName || game.currentRole }}
-        </span>
-        <TurnCounter />
+    <main class="relative z-10 flex-1 min-h-[190px] pointer-events-none">
+      <EventBanner />
+      <div class="absolute left-4 bottom-2.5 xl:left-8 xl:bottom-5 xl:w-[368px] flex flex-col items-start gap-2 *:pointer-events-auto">
+        <p v-if="ui.actionError" role="alert" class="rounded bg-death-zone px-3 py-2 text-sm">{{ ui.actionError }}</p>
+        <p v-if="surprise" role="status" class="rounded bg-warning text-abyss px-3 py-1.5 text-sm font-semibold">
+          El pronóstico falló: {{ WEATHER_LABEL[surprise].toLowerCase() }}
+        </p>
+        <p v-if="game.fixedRopeTurns > 0" class="rounded bg-abyss text-success px-3 py-1.5 text-sm">
+          Cuerdas fijas: {{ game.fixedRopeTurns }} turno{{ game.fixedRopeTurns === 1 ? '' : 's' }}
+        </p>
+        <div class="xl:hidden"><OxygenValve /></div>
+        <HypoxiaAlert class="max-xl:hidden w-full" />
+        <LogCaption class="max-xl:hidden" @open="logOpen = true" />
       </div>
-
-      <button
-        v-if="game.isTerminal"
-        class="text-sm text-warning hover:text-snow transition-colors duration-200 font-medium"
-        @click="onNewGame"
-      >
-        Nueva Partida
-      </button>
-    </header>
-
-    <!-- Main content -->
-    <main class="relative z-10 flex-1 grid grid-cols-1 lg:grid-cols-[300px_1fr_300px] gap-4 p-4 lg:p-6 max-w-7xl mx-auto w-full">
-      <!-- Left sidebar -->
-      <aside class="flex flex-col gap-4 order-2 lg:order-1">
-        <div class="card" :class="game.inDeathZone ? 'stats-death-zone' : ''">
-          <StatsPanel />
-        </div>
-        <div class="card">
-          <AltitudeIndicator />
-        </div>
-        <div class="card">
-          <WeatherWidget />
-        </div>
-      </aside>
-
-      <!-- Center content -->
-      <section class="flex flex-col gap-4 order-1 lg:order-2 min-h-0 max-h-[calc(100vh-5rem)]">
-        <!-- Resources pinned at top - always visible -->
-        <div class="card shrink-0">
-          <ResourceGrid />
-        </div>
-        <!-- Narrative log fills remaining space, scrolls internally -->
-        <div class="card flex-1 min-h-0 overflow-hidden">
-          <NarrativeLog />
-        </div>
-      </section>
-
-      <!-- Right sidebar -->
-      <aside class="order-3">
-        <div
-          class="card"
-          :class="game.willpowerState === 'DESPAIR' ? 'despair-panel' : game.willpowerState === 'DOUBT' ? 'doubt-panel' : ''"
-        >
-          <ActionPanel />
-        </div>
-      </aside>
     </main>
+
+    <section ref="dock" class="relative z-10 bg-abyss xl:h-[236px] xl:px-8 xl:pt-[22px] xl:pb-6 xl:flex xl:gap-10" aria-label="Tu turno">
+      <HypoxiaAlert class="xl:hidden" />
+      <div class="px-4 pt-2 pb-2.5 xl:p-0 xl:w-[328px] xl:shrink-0 flex flex-col gap-2.5 xl:gap-3">
+        <LogCaption class="xl:hidden" @open="logOpen = true" />
+        <VitalsPanel :preview="preview" class="xl:flex-1" />
+        <div class="max-xl:hidden"><OxygenValve /></div>
+      </div>
+      <div class="px-4 pb-[max(18px,env(safe-area-inset-bottom))] xl:p-0 xl:flex-1 xl:min-w-0">
+        <div v-if="game.isTerminal" class="h-full grid place-items-center">
+          <button class="btn-primary" @click="onNewGame">Nueva partida</button>
+        </div>
+        <ActionDeck v-else v-model:selected="selected" />
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-/* Despair state: panel with trembling border */
-.despair-panel {
-  border-color: rgba(231, 76, 60, 0.3) !important;
-  animation: despair-shake 8s ease-in-out infinite;
+/* Sin voluntad el mundo pierde color */
+.mountain {
+  transition: filter 1.5s ease;
 }
-
-@keyframes despair-shake {
-  0%, 100% { transform: translateX(0); }
-  92%       { transform: translateX(-1px); }
-  93%       { transform: translateX(1px); }
-  94%       { transform: translateX(-1px); }
-  95%       { transform: translateX(0); }
-}
-
-/* Doubt state: slightly dimmed panel */
-.doubt-panel {
-  opacity: 0.92;
-  filter: saturate(0.85);
+.is-despair .mountain {
+  filter: saturate(0.35) brightness(0.85);
 }
 </style>

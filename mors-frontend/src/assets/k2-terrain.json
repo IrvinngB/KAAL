@@ -1,90 +1,92 @@
 {
- "size": 257,
- "extentKm": 12.0,
- "cellM": 46.875,
+ "size": 513,
+ "extentKm": 16.0,
+ "cellM": 31.25,
  "origin": "row 0 = norte, col 0 = oeste",
- "units": "uint16 little-endian, metros",
- "minM": 4839,
+ "units": "uint16 little-endian, decímetros sobre offsetM",
+ "offsetM": 4000,
+ "scaleM": 0.1,
+ "minM": 4738,
  "maxM": 8571,
  "source": "Copernicus DEM GLO-30 (DSM, tile N35E076, release 2021). © DLR e.V. 2010-2014 y © Airbus Defence and Space GmbH 2014-2018, provisto bajo COPERNICUS por la Unión Europea y la ESA. Remuestreado.",
  "camps": [
   {
    "id": "base-camp",
    "label": "Campo base",
-   "row": 202.0,
-   "col": 141.33,
+   "row": 367.0,
+   "col": 276.0,
    "alt": 5000
   },
   {
    "id": "advanced-base-camp",
    "label": "Base avanzada",
-   "row": 149.33,
-   "col": 169.33,
+   "row": 288.0,
+   "col": 318.0,
    "alt": 5350
   },
   {
    "id": "camp-1",
    "label": "C1",
-   "row": 135.33,
-   "col": 158.67,
+   "row": 267.0,
+   "col": 302.0,
    "alt": 6050
   },
   {
    "id": "camp-2",
    "label": "C2",
-   "row": 128.0,
-   "col": 150.67,
+   "row": 256.0,
+   "col": 290.0,
    "alt": 6700
   },
   {
    "id": "camp-3",
    "label": "C3",
-   "row": 116.67,
-   "col": 153.33,
+   "row": 239.0,
+   "col": 294.0,
    "alt": 7200
   },
   {
    "id": "camp-4",
    "label": "C4",
-   "row": 110.67,
-   "col": 146.67,
+   "row": 230.0,
+   "col": 284.0,
    "alt": 7600
   },
   {
    "id": "bottleneck",
    "label": "Cuello de botella",
-   "row": 102.0,
-   "col": 135.33,
+   "row": 217.0,
+   "col": 267.0,
    "alt": 8200
   },
   {
    "id": "summit",
    "label": "Cima",
-   "row": 96.0,
-   "col": 128.0,
+   "row": 208.0,
+   "col": 256.0,
    "alt": 8611
   }
  ],
  "traverse": [
   [
-   106.67,
-   141.33
+   224.0,
+   276.0
   ],
   [
-   104.67,
-   138.67
+   221.0,
+   272.0
   ],
   [
-   102.0,
-   135.33
+   217.0,
+   267.0
   ],
   [
-   100.0,
-   132.67
+   214.0,
+   263.0
   ],
   [
-   98.67,
-   131.33
+   212.0,
+   261.0
   ]
  ]
 }

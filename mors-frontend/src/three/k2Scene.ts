@@ -1,52 +1,69 @@
 /**
- * K2 en 3D, estilo mapa topográfico.
+ * K2 en 3D: el tablero de la partida y el fondo del menú.
  *
- * Relieve real: Copernicus DEM GLO-30 remuestreado a 257×257 sobre 12×12 km
- * (ver src/assets/k2-terrain.json y docs/CREDITOS.md). Unidades del mundo: km.
- * x crece hacia el este, z hacia el sur, y es la altitud sobre 4800 m.
- *
- * Este módulo se carga de forma diferida (import dinámico) para no sumar
- * three.js al bundle inicial.
+ * Relieve real (terrainData), detalle generado en la GPU (terrainBake) y luz, cielo
+ * y clima según el juego (atmosphere). Este módulo se carga de forma diferida para
+ * no sumar three.js al bundle inicial.
  */
 import {
-  AdditiveBlending,
+  BackSide,
   BufferAttribute,
   BufferGeometry,
-  CanvasTexture,
   Color,
-  Line,
-  LineBasicMaterial,
-  LineDashedMaterial,
+  LinearSRGBColorSpace,
   Mesh,
   PerspectiveCamera,
   Points,
-  PointsMaterial,
   Scene,
   ShaderMaterial,
-  Sprite,
-  SpriteMaterial,
+  SphereGeometry,
+  Vector2,
   Vector3,
   WebGLRenderer,
+  type IUniform,
 } from 'three'
-import terrain from '@/assets/k2-terrain.json'
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
+import type { WeatherState } from '@/api/types'
+import { approach, atmosphereFor, MOON, SUN } from './atmosphere'
+import { flakeFragment, flakeVertex, skyFragment, skyVertex, terrainFragment, terrainVertex } from './shaders'
+import { bakeTerrain } from './terrainBake'
+import { buildRoute, CAMPS, EXTENT_KM, loadHeights, pointAt, routeIndexFor, toY } from './terrainData'
 
-export type K2Variant = 'hero' | 'mini'
+/** hero = fondo del menú; board = tablero de la partida. */
+export type K2Variant = 'hero' | 'board'
+
+export interface Insets {
+  top: number
+  bottom: number
+}
 
 export interface K2SceneOptions {
   variant: K2Variant
   /** Desplaza la montaña horizontalmente (fracción del ancho; + = a la derecha). */
   shift?: number
-  /** Sin animación de cámara: se dibuja solo cuando algo cambia. */
+  /** Sin animación: se dibuja solo cuando algo cambia. */
   reducedMotion?: boolean
-  /** Contenedor para las etiquetas HTML de campos. */
+  /** Contenedor para las etiquetas HTML. */
   labelLayer?: HTMLElement
-  /** Altitud inicial del escalador (m). Sin valor no se dibuja el punto. */
+  /** Elementos HTML que siguen al escalador y al punto de vista previa. */
+  climberEl?: HTMLElement
+  previewEl?: HTMLElement
   altitude?: number | null
+  weather?: WeatherState
+  night?: boolean
+  insets?: Insets
 }
 
 export interface K2SceneController {
   setAltitude(altitudeM: number | null): void
+  /** Altitud a la que llevaría la acción elegida; null = sin vista previa. */
+  setPreview(altitudeM: number | null): void
+  setAtmosphere(weather: WeatherState, night: boolean): void
   setShift(shift: number): void
+  /** Píxeles tapados por el HUD arriba y abajo: la ruta se encuadra en lo que queda. */
+  setInsets(insets: Insets): void
   resize(width: number, height: number): void
   /** Pausa o reanuda el bucle (p. ej. fuera de pantalla). */
   setActive(active: boolean): void
@@ -55,490 +72,454 @@ export interface K2SceneController {
   dispose(): void
 }
 
-// ---------------------------------------------------------------------------
-// Datos del relieve
-// ---------------------------------------------------------------------------
+/** Color tal cual en pantalla: las cotas se dibujan después de la curva filmica. */
+const srgb = (hex: string) => new Color().setStyle(hex, LinearSRGBColorSpace)
 
-const N = terrain.size
-const CELL_KM = terrain.extentKm / (N - 1)
-const HALF = (N - 1) / 2
-const BASE_M = 4800
-const EXAGGERATION = 1.0
+/** Más lejos (km) la cámara chocaría con las montañas del sur. */
+const MAX_DISTANCE = 6.9
 
-let heightsPromise: Promise<Uint16Array> | null = null
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-export function loadHeights(): Promise<Uint16Array> {
-  if (!heightsPromise) {
-    heightsPromise = fetch('/terrain/k2.bin')
-      .then((r) => {
-        if (!r.ok) throw new Error(`k2.bin: HTTP ${r.status}`)
-        return r.arrayBuffer()
-      })
-      .then((buf) => new Uint16Array(buf))
-      .catch((err) => {
-        heightsPromise = null
-        throw err
-      })
-  }
-  return heightsPromise
+/** Calidad según el equipo: en teléfonos, menos geometría y texturas más chicas. */
+function qualityFor() {
+  const small = window.matchMedia?.('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700
+  return small
+    ? { bake: 1024, grid: 320, flakes: 2200, maxPixelRatio: 1.75, minFrameMs: 1000 / 32 }
+    : { bake: 2048, grid: 640, flakes: 5000, maxPixelRatio: 1.5, minFrameMs: 0 }
 }
 
-function sampler(h: Uint16Array) {
-  const at = (r: number, c: number) => h[r * N + c] ?? BASE_M
-  /** Altura (m) interpolada en coordenadas de grilla (fila, columna). */
-  return (row: number, col: number): number => {
-    const r = Math.min(Math.max(row, 0), N - 1.001)
-    const c = Math.min(Math.max(col, 0), N - 1.001)
-    const r0 = Math.floor(r)
-    const c0 = Math.floor(c)
-    const fr = r - r0
-    const fc = c - c0
-    const top = at(r0, c0) * (1 - fc) + at(r0, c0 + 1) * fc
-    const bot = at(r0 + 1, c0) * (1 - fc) + at(r0 + 1, c0 + 1) * fc
-    return top * (1 - fr) + bot * fr
-  }
-}
-
-const toX = (col: number) => (col - HALF) * CELL_KM
-const toZ = (row: number) => (row - HALF) * CELL_KM
-const toY = (m: number) => ((m - BASE_M) / 1000) * EXAGGERATION
-const toCol = (x: number) => x / CELL_KM + HALF
-const toRow = (z: number) => z / CELL_KM + HALF
-
-// ---------------------------------------------------------------------------
-// Ruta Abruzzi (campo base → cima) apoyada sobre el relieve
-// ---------------------------------------------------------------------------
-
-interface RoutePoint {
-  pos: Vector3
-  /** Altitud monótona usada para ubicar al escalador. */
-  alt: number
-}
-
-function buildRoute(height: (r: number, c: number) => number): RoutePoint[] {
-  const camps = terrain.camps
-  const byId = (id: string) => camps.find((c) => c.id === id)
-  const control: [number, number][] = []
-  for (const id of ['base-camp', 'advanced-base-camp', 'camp-1', 'camp-2', 'camp-3', 'camp-4']) {
-    const c = byId(id)
-    if (c) control.push([c.row, c.col])
-  }
-  for (const p of terrain.traverse) control.push([p[0] ?? 0, p[1] ?? 0])
-  const summit = byId('summit')
-  if (summit) control.push([summit.row, summit.col])
-
-  const out: RoutePoint[] = []
-  let maxAlt = 0
-  for (let i = 0; i < control.length - 1; i++) {
-    const a = control[i]!
-    const b = control[i + 1]!
-    const steps = Math.max(6, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2))
-    for (let s = 0; s < steps; s++) {
-      const t = s / steps
-      const r = a[0] + (b[0] - a[0]) * t
-      const c = a[1] + (b[1] - a[1]) * t
-      const m = height(r, c)
-      maxAlt = Math.max(maxAlt, m)
-      out.push({ pos: new Vector3(toX(c), toY(m) + 0.012, toZ(r)), alt: maxAlt })
+/** Grilla con más vértices cerca de la montaña que en los bordes. */
+function terrainGrid(cells: number): BufferGeometry {
+  const half = EXTENT_KM / 2
+  const warp = (t: number, center: number) => center * (1 - t * t) + half * (0.35 * t + 0.65 * t * t * t)
+  const side = cells + 1
+  const positions = new Float32Array(side * side * 3)
+  for (let r = 0; r < side; r++) {
+    for (let c = 0; c < side; c++) {
+      const i = (r * side + c) * 3
+      positions[i] = warp((c / cells) * 2 - 1, 0.2)
+      positions[i + 2] = warp((r / cells) * 2 - 1, -0.9)
     }
   }
-  const last = control[control.length - 1]!
-  const m = height(last[0], last[1])
-  out.push({ pos: new Vector3(toX(last[1]), toY(m) + 0.012, toZ(last[0])), alt: Math.max(maxAlt, m) })
-  return out
-}
-
-/** Índice fraccional del punto de la ruta que corresponde a una altitud de juego. */
-function routeIndexFor(route: RoutePoint[], altitudeM: number): number {
-  const first = route[0]!
-  const last = route[route.length - 1]!
-  // La cima del DEM (~8571 m) queda por debajo de 8611 m: se escala el tramo final.
-  const target = altitudeM >= 8611 ? last.alt : Math.min(altitudeM, last.alt)
-  if (target <= first.alt) return 0
-  for (let i = 1; i < route.length; i++) {
-    const p = route[i]!
-    const q = route[i - 1]!
-    if (p.alt >= target) {
-      const span = p.alt - q.alt
-      return i - 1 + (span > 0 ? (target - q.alt) / span : 1)
-    }
-  }
-  return route.length - 1
-}
-
-function pointAt(route: RoutePoint[], idx: number): Vector3 {
-  const i = Math.floor(idx)
-  const a = route[Math.min(i, route.length - 1)]!.pos
-  const b = route[Math.min(i + 1, route.length - 1)]!.pos
-  return a.clone().lerp(b, idx - i)
-}
-
-// ---------------------------------------------------------------------------
-// Shader topográfico
-// ---------------------------------------------------------------------------
-
-const vertexShader = /* glsl */ `
-  attribute float aElev;
-  varying float vElev;
-  varying vec3 vNormal;
-  varying vec2 vXZ;
-  void main() {
-    vElev = aElev;
-    vNormal = normalize(normal);
-    vXZ = position.xz;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`
-
-const fragmentShader = /* glsl */ `
-  uniform vec3 uLight;
-  uniform vec3 uLow;
-  uniform vec3 uHigh;
-  uniform vec3 uMinor;
-  uniform vec3 uMajor;
-  uniform vec3 uWarn;
-  uniform vec3 uDeath;
-  uniform float uRadius;
-  varying float vElev;
-  varying vec3 vNormal;
-  varying vec2 vXZ;
-
-  // Línea de nivel antialiasada: 1 sobre la isolínea, 0 lejos de ella.
-  float isoline(float v, float interval, float width) {
-    float x = v / interval;
-    float d = abs(fract(x - 0.5) - 0.5) / max(fwidth(x), 1e-4);
-    return 1.0 - clamp(d / width, 0.0, 1.0);
-  }
-
-  float level(float v, float at, float width) {
-    float d = abs(v - at) / max(fwidth(v), 1e-4);
-    return 1.0 - clamp(d / width, 0.0, 1.0);
-  }
-
-  void main() {
-    vec3 n = normalize(vNormal);
-    float shade = clamp(dot(n, uLight), 0.0, 1.0);
-    float t = smoothstep(4800.0, 8600.0, vElev);
-    vec3 col = mix(uLow, uHigh, t) * (0.38 + 0.95 * shade);
-
-    // Retícula de 1 km, apenas visible
-    float grid = max(isoline(vXZ.x, 1.0, 0.6), isoline(vXZ.y, 1.0, 0.6));
-    col = mix(col, uMinor, grid * 0.18);
-
-    // Curvas cada 100 m y maestras cada 500 m
-    col = mix(col, uMinor, isoline(vElev, 100.0, 0.75) * 0.55);
-    col = mix(col, uMajor, isoline(vElev, 500.0, 1.0) * 0.55);
-
-    // Cotas de juego: 7000 m (la altura empieza a matar) y 8000 m (zona de la muerte)
-    col = mix(col, uWarn, level(vElev, 7000.0, 1.3) * 0.95);
-    col = mix(col, uDeath, level(vElev, 8000.0, 1.6));
-    col = mix(col, uDeath, step(8000.0, vElev) * 0.10);
-
-    // Bordes que se disuelven en el fondo
-    float r = length(vXZ) / uRadius;
-    float alpha = 1.0 - smoothstep(0.62, 1.0, r);
-    if (alpha < 0.01) discard;
-    gl_FragColor = vec4(col, alpha);
-  }
-`
-
-function terrainMesh(h: Uint16Array): Mesh {
-  const positions = new Float32Array(N * N * 3)
-  const elev = new Float32Array(N * N)
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
-      const i = r * N + c
-      const m = h[i] ?? BASE_M
-      positions[i * 3] = toX(c)
-      positions[i * 3 + 1] = toY(m)
-      positions[i * 3 + 2] = toZ(r)
-      elev[i] = m
-    }
-  }
-  const index = new Uint32Array((N - 1) * (N - 1) * 6)
+  const index = new Uint32Array(cells * cells * 6)
   let k = 0
-  for (let r = 0; r < N - 1; r++) {
-    for (let c = 0; c < N - 1; c++) {
-      const a = r * N + c
-      const b = a + 1
-      const d = a + N
-      const e = d + 1
+  for (let r = 0; r < cells; r++) {
+    for (let c = 0; c < cells; c++) {
+      const a = r * side + c
+      const d = a + side
       index[k++] = a
       index[k++] = d
-      index[k++] = b
-      index[k++] = b
+      index[k++] = a + 1
+      index[k++] = a + 1
       index[k++] = d
-      index[k++] = e
+      index[k++] = d + 1
     }
   }
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(positions, 3))
-  geo.setAttribute('aElev', new BufferAttribute(elev, 1))
   geo.setIndex(new BufferAttribute(index, 1))
-  geo.computeVertexNormals()
-
-  // Luz rasante desde el oeste-suroeste: modela la cara sur, que es la que mira la cámara
-  const az = (245 * Math.PI) / 180
-  const el = (38 * Math.PI) / 180
-  const light = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize()
-
-  const mat = new ShaderMaterial({
-    vertexShader,
-    fragmentShader,
-    transparent: true,
-    uniforms: {
-      uLight: { value: light },
-      uLow: { value: new Color('#0E161D') },
-      uHigh: { value: new Color('#7D909F') },
-      uMinor: { value: new Color('#5B6B78') },
-      uMajor: { value: new Color('#A9B8C4') },
-      uWarn: { value: new Color('#FFC53D') },
-      uDeath: { value: new Color('#F2495C') },
-      uRadius: { value: terrain.extentKm / 2 },
-    },
-  })
-  return new Mesh(geo, mat)
+  return geo
 }
 
-function dotTexture(): CanvasTexture {
-  const size = 64
-  const cv = document.createElement('canvas')
-  cv.width = cv.height = size
-  const g = cv.getContext('2d')!
-  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-  grad.addColorStop(0, 'rgba(255,107,44,0.9)')
-  grad.addColorStop(0.35, 'rgba(255,107,44,0.35)')
-  grad.addColorStop(1, 'rgba(255,107,44,0)')
-  g.fillStyle = grad
-  g.fillRect(0, 0, size, size)
-  g.beginPath()
-  g.arc(size / 2, size / 2, size * 0.13, 0, Math.PI * 2)
-  g.fillStyle = '#FF6B2C'
-  g.fill()
-  g.lineWidth = size * 0.045
-  g.strokeStyle = '#EAF0F4'
-  g.stroke()
-  const tex = new CanvasTexture(cv)
-  tex.needsUpdate = true
-  return tex
+interface Label {
+  el: HTMLElement
+  pos: Vector3
+  /** Cota de una curva de nivel: su punto se busca según la vista. */
+  level?: number
 }
 
-// ---------------------------------------------------------------------------
-// Escena
-// ---------------------------------------------------------------------------
+export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOptions): Promise<K2SceneController> {
+  const dem = await loadHeights()
+  const hero = opts.variant === 'hero'
+  const reduced = !!opts.reducedMotion
+  const quality = qualityFor()
 
-const LABELED: Record<K2Variant, string[]> = {
-  hero: ['base-camp', 'camp-1', 'camp-2', 'camp-3', 'camp-4', 'summit'],
-  mini: ['camp-1', 'camp-2', 'camp-3', 'camp-4', 'summit'],
-}
-
-export async function createK2Scene(
-  canvas: HTMLCanvasElement,
-  opts: K2SceneOptions,
-): Promise<K2SceneController> {
-  const heights = await loadHeights()
-  const height = sampler(heights)
-  const variant = opts.variant
-  const hero = variant === 'hero'
-
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' })
-  renderer.setClearColor(0x000000, 0)
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, hero ? 1.5 : 2))
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio)
+  renderer.setPixelRatio(pixelRatio)
+  const bake = bakeTerrain(renderer, dem, quality.bake, SUN, MOON)
+  const height = bake.heightAt
 
   const scene = new Scene()
-  const camera = new PerspectiveCamera(hero ? 34 : 38, 1, 0.05, 80)
+  const camera = new PerspectiveCamera(hero ? 34 : 44, 1, 0.03, 60)
 
-  const ground = terrainMesh(heights)
-  scene.add(ground)
-
-  // Ruta: tramo por delante (punteado, hielo) y tramo recorrido (naranja)
-  const route = buildRoute(height)
-  const routeGeo = new BufferGeometry().setFromPoints(route.map((p) => p.pos))
-  const ahead = new Line(
-    routeGeo,
-    new LineDashedMaterial({ color: '#A9B8C4', dashSize: 0.06, gapSize: 0.05, transparent: true, opacity: 0.75 }),
-  )
-  ahead.computeLineDistances()
-  scene.add(ahead)
-
-  const doneGeo = new BufferGeometry()
-  const done = new Line(doneGeo, new LineBasicMaterial({ color: '#FF6B2C' }))
-  scene.add(done)
-
-  // Campos: puntos cuadrados, estilo plano
-  const campPos = terrain.camps.map(
-    (c) => new Vector3(toX(c.col), toY(height(c.row, c.col)) + 0.02, toZ(c.row)),
-  )
-  const camps = new Points(
-    new BufferGeometry().setFromPoints(campPos),
-    new PointsMaterial({ color: '#EAF0F4', size: hero ? 4 : 5, sizeAttenuation: false }),
-  )
-  scene.add(camps)
-
-  // Escalador
-  const marker = new Sprite(
-    new SpriteMaterial({ map: dotTexture(), depthTest: false, transparent: true, blending: AdditiveBlending }),
-  )
-  const markerCore = new Sprite(new SpriteMaterial({ map: marker.material.map, depthTest: false, transparent: true }))
-  marker.renderOrder = 10
-  markerCore.renderOrder = 11
-  scene.add(marker, markerCore)
-
-  // Etiquetas HTML
-  const labelIds = new Set(LABELED[variant])
-  const labels: { el: HTMLElement; pos: Vector3 }[] = []
-  if (opts.labelLayer) {
-    terrain.camps.forEach((c, i) => {
-      if (!labelIds.has(c.id)) return
-      const el = document.createElement('span')
-      const isSummit = c.id === 'summit'
-      el.className = [
-        'absolute left-0 top-0 whitespace-nowrap font-mono uppercase pointer-events-none',
-        'transition-opacity duration-300 will-change-transform',
-        hero ? 'text-[10px] tracking-[0.18em]' : 'text-[9px] tracking-[0.14em]',
-        isSummit ? 'text-snow' : 'text-ice/80',
-      ].join(' ')
-      el.textContent = isSummit ? `K2 · ${c.alt} m` : hero && c.id === 'base-camp' ? `${c.label} · ${c.alt} m` : c.label
-      opts.labelLayer!.appendChild(el)
-      labels.push({ el, pos: campPos[i]! })
-    })
+  // ----- Luz, cielo y clima -----
+  const air = atmosphereFor(opts.weather ?? 'CLEAR', opts.night ?? false)
+  let airGoal = air
+  const shared: Record<string, IUniform> = {
+    uZenith: { value: air.zenith },
+    uHorizon: { value: air.horizon },
+    uLight: { value: air.light },
+    uAmbient: { value: air.ambient },
+    uSun: { value: SUN },
+    uMoon: { value: MOON },
+    uNight: { value: air.night },
+    uStars: { value: air.stars },
+    uClouds: { value: air.clouds },
+    uHaze: { value: air.haze },
+    uValley: { value: air.valley },
+    uFlakes: { value: air.flakes },
+    uWind: { value: air.wind },
+    uTime: { value: 0 },
+    // El menú oscurece la escena con un velo: se compensa con más exposición
+    uExposure: { value: hero ? 2.1 : 1 },
+  }
+  const syncAir = () => {
+    shared.uNight!.value = air.night
+    shared.uStars!.value = air.stars
+    shared.uClouds!.value = air.clouds
+    shared.uHaze!.value = air.haze
+    shared.uValley!.value = air.valley
+    shared.uFlakes!.value = air.flakes
+    shared.uWind!.value = air.wind
   }
 
-  // ----- Estado de cámara -----
-  const summit = terrain.camps.find((c) => c.id === 'summit')!
-  const summitPos = new Vector3(toX(summit.col), toY(height(summit.row, summit.col)), toZ(summit.row))
-  // Vista desde el sur-sureste (Concordia / campo base): se ve la arista Abruzzi
-  const baseAzimuth = hero ? 0.35 : 0.45
+  const sky = new Mesh(
+    new SphereGeometry(40, 32, 20),
+    new ShaderMaterial({ vertexShader: skyVertex, fragmentShader: skyFragment, uniforms: shared, side: BackSide, depthWrite: false }),
+  )
+  sky.renderOrder = -1
+  scene.add(sky)
+
+  // ----- Relieve -----
+  const terrainUniforms: Record<string, IUniform> = {
+    ...shared,
+    uHeight: { value: bake.height },
+    uSurface: { value: bake.surface },
+    uShadow: { value: bake.shadow },
+    uExtent: { value: EXTENT_KM },
+    uInDeathZone: { value: 0 },
+    uLines: { value: hero ? 0.75 : 1 },
+    uWarn: { value: srgb('#FFC53D') },
+    uDanger: { value: srgb('#F2495C') },
+  }
+  const ground = new Mesh(
+    terrainGrid(quality.grid),
+    new ShaderMaterial({
+      vertexShader: terrainVertex,
+      fragmentShader: terrainFragment,
+      uniforms: terrainUniforms,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 6,
+    }),
+  )
+  ground.frustumCulled = false
+  scene.add(ground)
+
+  // ----- Ruta: recorrida (naranja) y por delante (punteada) -----
+  const route = buildRoute(height)
+  const flat = (pts: Vector3[]) => pts.flatMap((p) => [p.x, p.y, p.z])
+  const lineMaterials: LineMaterial[] = []
+  const makeLine = (color: string, widthPx: number, dashed: boolean, opacity = 1) => {
+    const mat = new LineMaterial({ color: new Color(color).getHex(), linewidth: widthPx, dashed, dashSize: 0.02, gapSize: 0.026 })
+    mat.transparent = true
+    mat.opacity = opacity
+    mat.depthWrite = false
+    lineMaterials.push(mat)
+    const line = new Line2(new LineGeometry(), mat)
+    line.frustumCulled = false
+    scene.add(line)
+    return line
+  }
+  const setLine = (line: Line2, pts: Vector3[]) => {
+    line.visible = pts.length > 1
+    if (!line.visible) return
+    line.geometry.dispose()
+    line.geometry = new LineGeometry()
+    line.geometry.setPositions(flat(pts))
+    line.computeLineDistances()
+  }
+  const doneEdge = makeLine('#06090C', hero ? 4 : 6.5, false, 0.6)
+  doneEdge.renderOrder = 1
+  const done = makeLine('#FF6B2C', hero ? 2.2 : 3.6, false)
+  const ahead = makeLine('#FFFFFF', hero ? 1.6 : 2.2, true)
+
+  done.renderOrder = 2
+  ahead.renderOrder = 2
+
+  // ----- Nieve en el aire -----
+  const flakeGeo = new BufferGeometry()
+  const seeds = new Float32Array(quality.flakes * 4)
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random()
+  flakeGeo.setAttribute('position', new BufferAttribute(new Float32Array(quality.flakes * 3), 3))
+  flakeGeo.setAttribute('aSeed', new BufferAttribute(seeds, 4))
+  const flakeUniforms: Record<string, IUniform> = { ...shared, uPixelHeight: { value: 1 }, uDrift: { value: 0 } }
+  const flakes = new Points(
+    flakeGeo,
+    new ShaderMaterial({ vertexShader: flakeVertex, fragmentShader: flakeFragment, uniforms: flakeUniforms, transparent: true, depthWrite: false }),
+  )
+  flakes.frustumCulled = false
+  scene.add(flakes)
+
+  // ----- Etiquetas -----
+  const labels: Label[] = []
+  const addLabel = (text: string, className: string, pos: Vector3, level?: number) => {
+    if (!opts.labelLayer) return
+    const el = document.createElement('span')
+    el.className = `k2-label ${className}`
+    el.textContent = text
+    opts.labelLayer.appendChild(el)
+    labels.push({ el, pos, level })
+  }
+  for (const c of CAMPS) {
+    if (!['camp-1', 'camp-2', 'camp-3', 'camp-4', 'summit'].includes(c.id)) continue
+    const pos = new Vector3(c.x, height(c.x, c.z) + 0.02, c.z)
+    if (c.id === 'summit') addLabel(`${c.alt} m`, 'text-snow', pos)
+    else addLabel(c.label, 'text-ice', pos)
+  }
+  if (!hero) {
+    addLabel('8000 m', 'text-danger-soft', new Vector3(), 8000)
+    addLabel('7000 m', 'text-warning', new Vector3(), 7000)
+  }
+
+  // ----- Cámara -----
+  const summit = route[route.length - 1]!.pos
+  // Desde el sur-sureste (Concordia): se ve la arista Abruzzi con toda la ruta
+  let baseAzimuth = hero ? 0.35 : 0.5
+  const elevation = hero ? 0.2 : 0.1
   let dragAzimuth = 0
   let shift = opts.shift ?? 0
+  let insets: Insets = opts.insets ?? { top: 0, bottom: 0 }
   let width = 1
   let heightPx = 1
 
-  const target = new Vector3()
-  const desiredTarget = new Vector3()
-  let distance = hero ? 15 : 4.2
-  let desiredDistance = distance
-  let elevation = hero ? 0.42 : 0.5
+  const goal = { target: new Vector3(), distance: 7, offsetY: 0, fov: camera.fov }
+  const view = { target: new Vector3(), distance: 7, offsetY: 0, fov: camera.fov, azimuth: baseAzimuth }
+  let climber: Vector3 | null = null
+  let preview: Vector3 | null = null
 
-  let climberIdx: number | null = null
-
-  function placeClimber(alt: number | null) {
-    if (alt == null) {
-      climberIdx = null
-      marker.visible = markerCore.visible = false
-      doneGeo.setFromPoints([])
-    } else {
-      climberIdx = routeIndexFor(route, alt)
-      const p = pointAt(route, climberIdx)
-      marker.position.copy(p)
-      markerCore.position.copy(p)
-      marker.visible = markerCore.visible = true
-      const pts = route.slice(0, Math.floor(climberIdx) + 1).map((q) => q.pos)
-      pts.push(p)
-      doneGeo.setFromPoints(pts)
+  const projected = new Vector3()
+  const place = (azimuth: number, v: typeof goal) => {
+    if (camera.fov !== v.fov) {
+      camera.fov = v.fov
+      camera.updateProjectionMatrix()
     }
-    if (hero) {
-      // Encuadre fijo: toda la pirámide, centrada un poco bajo la cima
-      desiredTarget.set(summitPos.x, summitPos.y * 0.42, summitPos.z + 1.2)
-      desiredDistance = 15
-    } else {
-      // La cámara acompaña al escalador y se acerca a medida que sube
-      const p = climberIdx != null ? pointAt(route, climberIdx) : summitPos
-      const climb = alt != null ? Math.min(1, Math.max(0, (alt - 5000) / 3611)) : 0.5
-      desiredTarget.copy(p).lerp(summitPos, 0.25)
-      desiredDistance = 4.6 - climb * 1.2
+    const p = camera.position
+    p.set(
+      v.target.x + Math.sin(azimuth) * Math.cos(elevation) * v.distance,
+      v.target.y + Math.sin(elevation) * v.distance,
+      v.target.z + Math.cos(azimuth) * Math.cos(elevation) * v.distance,
+    )
+    // Que una loma no tape la cámara
+    p.y = Math.max(p.y, height(p.x, p.z) + 0.22)
+    camera.lookAt(v.target)
+    camera.updateMatrixWorld()
+  }
+  const screenY = (p: Vector3) => ((1 - projected.copy(p).project(camera).y) / 2) * heightPx
+
+  /** Distancia y desplazamiento para que cima y escalador entren entre los paneles. */
+  function frameView() {
+    if (hero) return fitView(0.35)
+    // Otros ángulos por si una loma tapa al escalador (pasa cerca del campo base)
+    for (const azimuth of [0.5, 0.3, 0.1, -0.1, 0.75, -0.3]) {
+      fitView(azimuth)
+      if (!climber || !occluded(climber)) break
     }
   }
 
-  placeClimber(opts.altitude ?? null)
-  target.copy(desiredTarget)
-  distance = desiredDistance
+  function fitView(azimuth: number) {
+    baseAzimuth = azimuth
+    camera.aspect = width / heightPx
+    camera.clearViewOffset()
+    camera.updateProjectionMatrix()
+    if (hero) {
+      goal.target.set(summit.x, summit.y * 0.52, summit.z + 0.6)
+      goal.distance = clamp(9.5 / Math.min(1, camera.aspect * 0.9), 9.5, 12)
+      goal.offsetY = 0
+      return
+    }
+    const free = heightPx - insets.top - insets.bottom
+    const top = insets.top + Math.min(64, free * 0.16)
+    const bottom = heightPx - insets.bottom - Math.min(72, free * 0.17)
+    goal.target.copy(climber ?? summit).lerp(summit, 0.5)
+    const fits = () => {
+      place(baseAzimuth, goal)
+      return !climber || screenY(climber) - screenY(summit) <= bottom - top
+    }
+    // Primero alejarse; si ni así entra (al principio de la ruta), abrir el lente
+    goal.distance = MAX_DISTANCE
+    for (goal.fov = 44; goal.fov < 72 && !fits(); goal.fov += 4);
+    let lo = 2.1
+    let hi = MAX_DISTANCE
+    for (let i = 0; i < 16; i++) {
+      goal.distance = (lo + hi) / 2
+      if (fits()) hi = goal.distance
+      else lo = goal.distance
+    }
+    place(baseAzimuth, goal)
+    goal.offsetY = (top + bottom) / 2 - (screenY(climber ?? summit) + screenY(summit)) / 2
+    // Si la ruta no entra entera, se prioriza ver al escalador
+    if (climber) goal.offsetY = Math.min(goal.offsetY, bottom - screenY(climber))
+  }
 
-  // ----- Oclusión de etiquetas (marcha sobre el relieve) -----
-  const camPos = new Vector3()
+  function applyOffset() {
+    camera.setViewOffset(width, heightPx, -shift * width, -view.offsetY, width, heightPx)
+  }
+
   function occluded(p: Vector3): boolean {
-    const steps = 32
-    for (let s = 1; s < steps; s++) {
-      const t = s / steps
-      const x = camPos.x + (p.x - camPos.x) * t
-      const y = camPos.y + (p.y - camPos.y) * t
-      const z = camPos.z + (p.z - camPos.z) * t
-      const ground = toY(height(toRow(z), toCol(x)))
-      if (ground > y + 0.02) return true
+    const c = camera.position
+    for (let s = 1; s < 48; s++) {
+      const t = s / 48
+      const y = c.y + (p.y - c.y) * t
+      if (height(c.x + (p.x - c.x) * t, c.z + (p.z - c.z) * t) > y + 0.03) return true
     }
     return false
   }
 
-  const projected = new Vector3()
-  function updateLabels() {
-    for (const { el, pos } of labels) {
-      projected.copy(pos).project(camera)
-      const visible = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1 && !occluded(pos)
+  /** Punto visible más a la derecha de una curva de nivel alrededor de la cima. */
+  function findOnLevel(levelM: number, out: Vector3): boolean {
+    const y = toY(levelM)
+    let bestX = -Infinity
+    const p = new Vector3()
+    for (let a = 0; a < 48; a++) {
+      const ang = (a / 48) * Math.PI * 2
+      for (let d = 0.05; d < 3.4; d += 0.025) {
+        p.set(summit.x + Math.cos(ang) * d, 0, summit.z + Math.sin(ang) * d)
+        if (height(p.x, p.z) > y) continue
+        p.y = y + 0.015
+        projected.copy(p).project(camera)
+        const inside = projected.z < 1 && projected.x < (width < 640 ? 0.6 : 0.8)
+        if (inside && projected.x > bestX && !occluded(p)) {
+          bestX = projected.x
+          out.copy(p)
+        }
+        break
+      }
+    }
+    return bestX > -1
+  }
+
+  function moveTo(el: HTMLElement | undefined, p: Vector3 | null) {
+    if (!el) return
+    if (!p) {
+      el.style.opacity = '0'
+      return
+    }
+    projected.copy(p).project(camera)
+    const x = ((projected.x + 1) / 2) * width
+    const y = ((1 - projected.y) / 2) * heightPx
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+    el.style.opacity = projected.z < 1 ? '1' : '0'
+  }
+
+  let sinceVisibility = Infinity
+  function updateOverlays(dt: number) {
+    moveTo(opts.climberEl, climber)
+    moveTo(opts.previewEl, preview)
+    sinceVisibility += dt
+    const recheck = sinceVisibility > 0.4
+    if (recheck) sinceVisibility = 0
+    let climberX = -Infinity
+    let climberY = -Infinity
+    if (climber) {
+      climberY = screenY(climber)
+      climberX = ((projected.x + 1) / 2) * width
+    }
+    for (const l of labels) {
+      if (recheck) {
+        const ok = l.level ? findOnLevel(l.level, l.pos) : !occluded(l.pos)
+        l.el.dataset.ok = ok ? '1' : ''
+      }
+      projected.copy(l.pos).project(camera)
       const x = ((projected.x + 1) / 2) * width
       const y = ((1 - projected.y) / 2) * heightPx
-      el.style.transform = `translate(${Math.round(x + 7)}px, ${Math.round(y - 6)}px)`
-      el.style.opacity = visible ? '1' : '0'
+      const inside = projected.z < 1 && x > 0 && x < width - 70 && y > insets.top + 12 && y < heightPx - insets.bottom - 12
+      const clear = Math.abs(y - climberY) > 30 || x > climberX + 190 || x < climberX - 80
+      l.el.style.transform = `translate(${(x + 12).toFixed(1)}px, ${y.toFixed(1)}px) translateY(-50%)`
+      l.el.style.opacity = l.el.dataset.ok && inside && clear ? '1' : '0'
     }
   }
 
-  function applyView() {
-    const w = width
-    const h = heightPx
-    camera.aspect = w / h
-    if (shift) camera.setViewOffset(w, h, -shift * w, 0, w, h)
-    else camera.clearViewOffset()
-    camera.updateProjectionMatrix()
+  // ----- Estado del juego -----
+  let altitude: number | null = opts.altitude ?? null
+  function placeClimber() {
+    if (altitude == null) {
+      climber = null
+      setLine(done, [])
+      setLine(doneEdge, [])
+      setLine(ahead, route.map((p) => p.pos))
+    } else {
+      const idx = routeIndexFor(route, altitude)
+      climber = pointAt(route, idx)
+      const walked = [...route.slice(0, Math.floor(idx) + 1).map((p) => p.pos), climber]
+      setLine(done, walked)
+      setLine(doneEdge, walked)
+      setLine(ahead, [climber, ...route.slice(Math.floor(idx) + 1).map((p) => p.pos)])
+    }
+    terrainUniforms.uInDeathZone!.value = altitude != null && altitude >= 8000 ? 1 : 0
+    frameView()
   }
+  placeClimber()
 
   // ----- Bucle -----
-  const reduced = !!opts.reducedMotion
   let active = true
   let raf = 0
   let last = performance.now()
   let elapsed = 0
   let dirty = true
+  let settled = false
+  let slowFrames = 0
+
+  function snapView() {
+    view.target.copy(goal.target)
+    view.distance = goal.distance
+    view.offsetY = goal.offsetY
+    view.fov = goal.fov
+    view.azimuth = baseAzimuth
+  }
+  snapView()
+
+  /** Si el equipo no llega, baja la resolución antes que los cuadros por segundo. */
+  function adaptResolution(ms: number) {
+    slowFrames = ms > 45 ? slowFrames + 1 : Math.max(0, slowFrames - 1)
+    if (slowFrames < 24 || pixelRatio <= 0.7) return
+    slowFrames = 0
+    pixelRatio = Math.max(0.7, pixelRatio * 0.8)
+    renderer.setPixelRatio(pixelRatio)
+    renderer.setSize(width, heightPx, false)
+  }
 
   function frame(now: number) {
     raf = 0
-    const dt = Math.min(0.1, (now - last) / 1000)
+    const ms = now - last
+    if (ms < quality.minFrameMs - 2 && !dirty) {
+      raf = requestAnimationFrame(frame)
+      return
+    }
     last = now
-    elapsed += dt
-
-    const k = reduced ? 1 : 1 - Math.exp(-dt * 2.2)
-    target.lerp(desiredTarget, k)
-    distance += (desiredDistance - distance) * k
-
-    // Balanceo lento alrededor de la vista sur (la ruta siempre queda a la vista)
-    const sway = reduced ? 0 : Math.sin(elapsed * ((Math.PI * 2) / (hero ? 70 : 50))) * (hero ? 0.55 : 0.4)
-    const az = baseAzimuth + sway + dragAzimuth
-    camPos.set(
-      target.x + Math.sin(az) * Math.cos(elevation) * distance,
-      target.y + Math.sin(elevation) * distance,
-      target.z + Math.cos(az) * Math.cos(elevation) * distance,
-    )
-    camera.position.copy(camPos)
-    camera.lookAt(target)
-
-    if (marker.visible) {
-      const pulse = reduced ? 0.5 : (Math.sin(elapsed * 3) + 1) / 2
-      const base = hero ? 0.05 : 0.07
-      marker.material.sizeAttenuation = false
-      markerCore.material.sizeAttenuation = false
-      marker.scale.setScalar(base * (1.4 + pulse * 1.2))
-      marker.material.opacity = 0.55 - pulse * 0.35
-      markerCore.scale.setScalar(base)
+    const dt = Math.min(0.1, ms / 1000)
+    if (!reduced) {
+      elapsed += dt
+      if (elapsed > 2) adaptResolution(ms)
     }
 
-    renderer.render(scene, camera)
-    updateLabels()
-    dirty = false
+    const k = reduced ? 1 : 1 - Math.exp(-dt * 2)
+    view.target.lerp(goal.target, k)
+    view.distance += (goal.distance - view.distance) * k
+    view.offsetY += (goal.offsetY - view.offsetY) * k
+    view.fov += (goal.fov - view.fov) * k
+    view.azimuth += (baseAzimuth - view.azimuth) * k
+    approach(air, airGoal, k)
+    syncAir()
+    shared.uTime!.value = elapsed
+    flakeUniforms.uDrift!.value += dt * (reduced ? 0 : air.wind)
 
-    const settling = Math.abs(desiredDistance - distance) > 1e-3 || target.distanceTo(desiredTarget) > 1e-3
-    if (active && (!reduced || settling)) raf = requestAnimationFrame(frame)
+    const sway = reduced ? 0 : Math.sin(elapsed * (hero ? 0.09 : 0.12)) * (hero ? 0.3 : 0.05)
+    place(view.azimuth + sway + dragAzimuth, view)
+    applyOffset()
+    sky.position.copy(camera.position)
+
+    renderer.render(scene, camera)
+    updateOverlays(dt)
+    dirty = false
+    settled = Math.abs(goal.distance - view.distance) < 1e-3 && Math.abs(goal.offsetY - view.offsetY) < 0.5
+    if (active && (!reduced || !settled)) raf = requestAnimationFrame(frame)
   }
 
   function requestFrame() {
     dirty = true
+    sinceVisibility = Infinity
     if (!raf && active) {
       last = performance.now()
       raf = requestAnimationFrame(frame)
@@ -547,19 +528,36 @@ export async function createK2Scene(
 
   return {
     setAltitude(alt) {
-      placeClimber(alt)
+      altitude = alt
+      placeClimber()
+      requestFrame()
+    },
+    setPreview(alt) {
+      preview = alt == null || altitude == null ? null : pointAt(route, routeIndexFor(route, alt))
+      requestFrame()
+    },
+    setAtmosphere(weather, night) {
+      airGoal = atmosphereFor(weather, night)
       requestFrame()
     },
     setShift(s) {
       shift = s
-      applyView()
+      requestFrame()
+    },
+    setInsets(i) {
+      insets = i
+      frameView()
       requestFrame()
     },
     resize(w, h) {
+      const first = width === 1
       width = Math.max(1, w)
       heightPx = Math.max(1, h)
       renderer.setSize(width, heightPx, false)
-      applyView()
+      flakeUniforms.uPixelHeight!.value = heightPx * pixelRatio
+      for (const m of lineMaterials) m.resolution = new Vector2(width, heightPx)
+      frameView()
+      if (first) snapView()
       requestFrame()
     },
     setActive(a) {
@@ -572,7 +570,7 @@ export async function createK2Scene(
       }
     },
     nudge(d) {
-      dragAzimuth += d
+      dragAzimuth = hero ? dragAzimuth + d : clamp(dragAzimuth + d, -0.75, 0.75)
       requestFrame()
     },
     dispose() {
@@ -583,10 +581,9 @@ export async function createK2Scene(
       scene.traverse((o) => {
         const m = o as Mesh
         m.geometry?.dispose()
-        const mat = m.material as { dispose?: () => void; map?: { dispose(): void } } | undefined
-        mat?.map?.dispose()
-        mat?.dispose?.()
+        ;(m.material as { dispose?: () => void } | undefined)?.dispose?.()
       })
+      bake.dispose()
       renderer.dispose()
     },
   }
