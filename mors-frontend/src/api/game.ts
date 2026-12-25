@@ -1,4 +1,4 @@
-import type { ActionPreviews, GameState, RoleCatalogEntry, TurnResult } from './types'
+import type { ActionPreviews, GameRules, GameState, RoleCatalogEntry, TurnResult } from './types'
 
 // Empty string = relative URLs. Nginx proxies /game/ → backend:8000
 // Override with VITE_API_BASE for dev or split deployments
@@ -37,6 +37,10 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     )
   }
   return res.json() as Promise<T>
+}
+
+export function getRules(): Promise<GameRules> {
+  return request<GameRules>('/game/rules')
 }
 
 export interface NewGameResponse {

@@ -85,6 +85,7 @@ El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para ani
 
 - **`previews`** (en `/game/new`, `/game/turn` y `/game/state`): por acción, `stamina_delta`, `hp_delta`, `hypoxia_delta`, `altitude_delta`, `fall_chance`, `fixed_ropes`, `available/reason`. Los calcula `app/core/preview.py` corriendo el motor real; `ActionDeck` los muestra. **Nunca** copiar fórmulas del motor al frontend.
 - **`GET /game/roles`**: catálogo de roles desde `balance.toml` (máximos, equipo total, texto de habilidad). `RoleSelection` lo consume; no hay roles escritos a mano en el frontend.
+- **`GET /game/rules`**: números del juego para la guía (`rules_service.py`). `GameGuide` los muestra; si cambia el balance, la guía cambia sola. Una regla nueva que el jugador deba conocer va también ahí.
 
 ---
 

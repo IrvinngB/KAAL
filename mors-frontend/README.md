@@ -131,6 +131,8 @@ mors-frontend/
 │       │   └── NarrativeLog.vue       # Bitácora completa
 │       ├── terrain/
 │       │   └── K2Mountain.vue         # K2 en 3D (docs/terreno-3d.md)
+│       ├── guide/
+│       │   └── GuideRow.vue           # Una regla de la guía
 │       ├── roles/
 │       │   └── RoleOption.vue         # Un rol: resumen y detalle
 │       └── shared/

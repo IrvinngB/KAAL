@@ -115,6 +115,27 @@ export interface RoleCatalogEntry {
   ability: string
 }
 
+/** Números del juego para la guía (GET /game/rules). */
+export interface GameRules {
+  altitude: { start: number; high: number; death_zone: number; summit: number }
+  night: { starts: number; day_length: number; stamina_multiplier: number }
+  advance_gain: number
+  aggressive: { gain: number; stamina_multiplier: number; damage_min: number; damage_max: number }
+  fixed_ropes: { advances: number; risk_multiplier: number; stamina_multiplier: number }
+  descend_loss: number
+  camp: { clear: number; default: number; bad_weather: number; without_food_multiplier: number; lethal_hp: number }
+  eat: { low: number; high: number; death_zone: number }
+  rest_stamina: number
+  oxygen: { tank_refill: number; drain_per_turn: number; hypoxia_multiplier: number }
+  hypoxia: { high: number; death_zone: number }
+  exhaustion_hp: number
+  hypothermia: { threshold: number; hp_per_degree: number }
+  low_willpower: number
+  death_zone_willpower: number
+  weather: Record<WeatherState, number>
+  forecast_turns: number
+}
+
 export interface TurnDeltas {
   hp_delta: number
   stamina_delta: number
