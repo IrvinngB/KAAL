@@ -17,21 +17,9 @@ Todas van en `mors-frontend/public/images/` con el nombre indicado. El código y
 
 `k2-respaldo.jpg` es una captura de la propia escena 3D. La usan el menú y la partida si el navegador no tiene WebGL. No hace falta buscar foto.
 
-## 2. `summit.jpg` — pantalla de cima (prioridad alta)
+## 2 y 3. Cima y muerte: resueltas
 
-- **Tamaño:** 2560 × 1440.
-- **Qué:** la arista final o la vista desde la cima: mar de nubes debajo, otras cumbres del Karakórum asomando, primera luz en el horizonte. Es la recompensa: la única imagen con algo de calidez (dorado pálido en el horizonte, nunca naranja saturado).
-- **Encuadre:** horizonte en el tercio inferior. Arriba, cielo limpio para el texto "8611 m".
-
-> Prompt sugerido: *view from the summit of K2 at first light, sea of clouds below, distant Karakoram peaks, thin pale gold line on the horizon, vast clean dark blue sky in the upper two thirds, documentary high-altitude photography, no people, no flags, 16:9*
-
-## 3. `gameover.jpg` — pantalla de muerte (prioridad alta)
-
-- **Tamaño:** 2560 × 1440.
-- **Qué:** ventisca en altura: visibilidad casi nula, un piolet clavado en la nieve o huellas que el viento ya está borrando. Nada explícito ni cuerpos.
-- **Encuadre:** el objeto pequeño, abajo y a un lado. El resto, blanco grisáceo y oscuro, donde va el epitafio.
-
-> Prompt sugerido: *whiteout blizzard high on a mountain, an ice axe stuck in the snow small in the lower left, footprints being erased by wind, almost no visibility, desaturated grey and dark blue, quiet and somber, documentary photography, no people, 16:9*
+Usan la escena 3D: la cima, el K2 entero al amanecer con la ruta completa; la muerte, el punto exacto donde quedaste y lo que faltaba. Dicen más de la partida que una foto fija, así que `summit.jpg` y `gameover.jpg` ya no hacen falta.
 
 ## 4. Retratos de rol (prioridad media, opcional)
 
@@ -56,8 +44,6 @@ Cinco archivos cuadrados de 800 × 800: `rol-sherpa.jpg`, `rol-clasico.jpg`, `ro
 
 ---
 
-## Orden recomendado
+## Qué falta
 
-1. `summit.jpg` y `gameover.jpg`: cierran la partida.
-2. Retratos de rol, si querés darle más personalidad a la selección.
-3. `menu-k2.jpg` (+ móvil): solo respaldo sin WebGL.
+Solo los retratos de rol, y son opcionales: hoy cada rol se distingue con su icono.

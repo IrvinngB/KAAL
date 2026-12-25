@@ -175,6 +175,33 @@ body {
   transform: scale(0.97);
 }
 
+/* Acción principal y secundaria de una pantalla completa */
+.cta, .cta-quiet {
+  width: 100%;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.cta {
+  min-height: 60px;
+  padding: 10px 20px;
+  background: var(--color-signal);
+  color: var(--color-abyss);
+  font: 800 28px/1 var(--font-display);
+}
+.cta:hover:not(:disabled) { background: var(--color-signal-soft); }
+.cta:disabled { cursor: progress; opacity: 0.6; }
+.cta-quiet {
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 1px solid var(--color-edge);
+  font-weight: 600;
+}
+.cta-quiet:hover { border-color: var(--color-ice); }
+.cta:focus-visible, .cta-quiet:focus-visible {
+  outline: 2px solid var(--color-snow);
+  outline-offset: 2px;
+}
+
 /* Card utility */
 .card {
   background: var(--color-mors);

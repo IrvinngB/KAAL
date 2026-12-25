@@ -61,6 +61,24 @@ export function atmosphereFor(weather: WeatherState, isNight: boolean): Atmosphe
   }
 }
 
+/** Primera luz sobre un mar de nubes: solo para la cima. */
+export function dawnAtmosphere(): Atmosphere {
+  const c = (hex: string) => new Color(hex)
+  return {
+    zenith: c('#0F3A72'),
+    horizon: c('#C3C4D2'),
+    light: c('#FFD29A').multiplyScalar(3.6),
+    ambient: c('#4E74AE'),
+    night: 0,
+    stars: 0,
+    clouds: 0.16,
+    haze: 0.02,
+    valley: 1.6,
+    flakes: 0.04,
+    wind: 0.05,
+  }
+}
+
 /** Acerca `a` hacia `b` (transición suave entre turnos). */
 export function approach(a: Atmosphere, b: Atmosphere, k: number) {
   for (const key of ['zenith', 'horizon', 'light', 'ambient'] as const) a[key].lerp(b[key], k)

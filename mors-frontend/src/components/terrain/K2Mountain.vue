@@ -5,7 +5,7 @@
  * Sin WebGL (o si el relieve no carga) se muestra el slot `fallback`.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Insets, K2SceneController, K2Variant } from '@/three/k2Scene'
+import type { Insets, K2Framing, K2SceneController, K2Variant } from '@/three/k2Scene'
 import type { WeatherState } from '@/api/types'
 
 const props = withDefaults(
@@ -19,6 +19,12 @@ const props = withDefaults(
     night?: boolean
     /** Píxeles que tapa el HUD arriba y abajo. */
     insets?: Insets
+    /** Qué tramo se encuadra. No cambia después de montar. */
+    framing?: K2Framing
+    /** Primera luz, sin importar el clima. No cambia después de montar. */
+    dawn?: boolean
+    /** El escalador murió: el punto se apaga. */
+    fallen?: boolean
     /** Desplazamiento horizontal de la montaña (fracción del ancho). */
     shift?: number
     /** Permite girar la montaña arrastrando. */
@@ -34,6 +40,9 @@ const props = withDefaults(
     weather: 'CLEAR',
     night: false,
     insets: () => ({ top: 0, bottom: 0 }),
+    framing: 'position',
+    dawn: false,
+    fallen: false,
     shift: 0,
     interactive: false,
     labels: true,
@@ -91,6 +100,8 @@ onMounted(async () => {
       weather: props.weather,
       night: props.night,
       insets: props.insets,
+      framing: props.framing,
+      dawn: props.dawn,
     })
     if (disposed) {
       ctrl.dispose()
@@ -196,8 +207,8 @@ function onPointerUp() {
       </div>
       <div ref="climberEl" class="absolute left-0 top-0 opacity-0">
         <template v-if="altitude !== null">
-          <span class="absolute size-[22px] xl:size-[26px] -translate-1/2 rounded-full border-[3.5px] xl:border-4 border-snow bg-signal ring-2 xl:ring-3 ring-abyss" />
-          <span class="absolute left-[19px] xl:left-6 -translate-y-1/2 flex items-baseline gap-1.5 xl:gap-2 whitespace-nowrap rounded bg-abyss px-2.5 pt-[3px] pb-1 xl:px-3">
+          <span class="absolute size-[22px] xl:size-[26px] -translate-1/2 rounded-full border-[3.5px] xl:border-4 ring-2 xl:ring-3 ring-abyss" :class="fallen ? 'border-danger bg-abyss' : 'border-snow bg-signal'" />
+          <span v-if="$slots.climber" class="absolute left-[19px] xl:left-6 -translate-y-1/2 flex items-baseline gap-1.5 xl:gap-2 whitespace-nowrap rounded bg-abyss px-2.5 pt-[3px] pb-1 xl:px-3">
             <slot name="climber" />
           </span>
         </template>

@@ -76,30 +76,29 @@ describe('RoleSelection.vue', () => {
 
   it('renders the page title', async () => {
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('Elige tu Rol')
+    expect(wrapper.text()).toContain('¿Quién sube?')
   })
 
-  it('loads the roles from the backend', async () => {
+  it('lists the roles from the backend, easiest first and in Spanish', async () => {
     const wrapper = await mountView()
     expect(gameApi.getRoles).toHaveBeenCalledOnce()
-    for (const r of CATALOG) {
-      expect(wrapper.text()).toContain(r.display_name)
-      expect(wrapper.text()).toContain(r.difficulty)
-      expect(wrapper.text()).toContain(r.ability)
-    }
+    const options = wrapper.findAll('[role=radio]').map((o) => o.text())
+    expect(options).toHaveLength(CATALOG.length)
+    expect(options[0]).toContain('Sherpa')
+    expect(options[0]).toContain('Fácil')
+    expect(options.at(-1)).toContain('Alpinista Clásico')
+    expect(options.at(-1)).toContain('Difícil')
+    expect(wrapper.text()).not.toMatch(/Easy|Medium|Hard/)
   })
 
-  it('shows the real maxima granted by each role', async () => {
+  it('shows maxima and ability of the chosen role', async () => {
     const wrapper = await mountView()
-    expect(wrapper.text()).toContain('Stamina máx')
     expect(wrapper.text()).toContain('115') // Sherpa: 100 + 15
+    expect(wrapper.text()).toContain('riesgo de caída ×0.7')
+    await wrapper.findAll('[role=radio]').find((o) => o.text().includes('Médico'))!.trigger('click')
     expect(wrapper.text()).toContain('90') // Médico: 100 − 10
-  })
-
-  it('renders "Seleccionar" button for each role', async () => {
-    const wrapper = await mountView()
-    const selectButtons = wrapper.findAll('button').filter(b => b.text() === 'Seleccionar')
-    expect(selectButtons).toHaveLength(CATALOG.length)
+    expect(wrapper.text()).toContain('Botiquín')
+    expect(wrapper.get('#btn-start').text()).toBe('Subir como Médico de Expedición')
   })
 
   it('renders "Volver" button', async () => {
@@ -125,8 +124,7 @@ describe('RoleSelection.vue', () => {
     })
 
     const wrapper = await mountView()
-    const selectButtons = wrapper.findAll('button').filter(b => b.text() === 'Seleccionar')
-    await selectButtons[0]!.trigger('click')
+    await wrapper.get('#btn-start').trigger('click')
     await flushPromises()
 
     expect(mockNewGame).toHaveBeenCalledWith('sherpa')

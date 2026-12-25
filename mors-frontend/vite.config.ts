@@ -18,7 +18,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/game': {
+      // Con la barra final: sin ella también capturaría /game y /gameover, que son de la app
+      '/game/': {
         target: 'http://localhost:8000',
         changeOrigin: true,
       },
