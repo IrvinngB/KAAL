@@ -3,20 +3,22 @@ import { useUiStore } from '@/stores/uiStore'
 import type { ActionType } from '@/api/types'
 import { SessionExpiredError } from '@/api/game'
 import router from '@/router'
+import { confirmationFor } from '@/utils/turnRules'
 
 export function useGameLoop() {
   const game = useGameStore()
   const ui = useUiStore()
 
   function executeAction(action: ActionType) {
-    if (action === 'CAMP' && game.isCampLethal) {
-      ui.openConfirm(action, '⚠️ Acampar sin gas en tormenta puede ser LETAL. ¿Confirmar de todos modos?', true)
-      return
-    }
-
-    const COSTLY_ACTIONS: ActionType[] = ['ADVANCE_AGGRESSIVE', 'SECURE_ROUTE']
-    if (COSTLY_ACTIONS.includes(action)) {
-      ui.openConfirm(action, `¿Confirmar ${action}?`)
+    if (game.isLoading) return
+    const confirmation = confirmationFor(
+      action,
+      game.previews[action],
+      game.state?.player.hp ?? 0,
+      game.isCampLethal,
+    )
+    if (confirmation) {
+      ui.openConfirm(action, confirmation.message, confirmation.danger)
       return
     }
     game.takeTurn(action)

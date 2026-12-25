@@ -77,13 +77,13 @@ PYTHONPATH=mors-backend .venv/bin/python mors-backend/bench/balance_lab.py --set
 - **API client:** `src/api/game.ts` — fetch wrapper, assume BE en `http://localhost:8000`
 - **Tipos:** `src/api/types.ts` — todos los tipos TypeScript del dominio
 
-- **K2 en 3D:** `components/terrain/K2Mountain.vue` + `three/k2Scene.ts` (three.js cargado de forma diferida). Relieve real Copernicus en `public/terrain/k2.bin`; detalles en `docs/terreno-3d.md`. Lo usan `MainMenu` (fondo) y `hud/AltitudeIndicator` (posición del escalador).
+- **K2 en 3D:** `components/terrain/K2Mountain.vue` + `three/k2Scene.ts` (three.js cargado de forma diferida). Relieve real Copernicus en `public/terrain/k2.bin`; detalles en `docs/terreno-3d.md`. Lo usan `MainMenu` (fondo) y `GameView` (tablero de la partida, ver `docs/partida.md`).
 
 ### Contracto clave: Deltas y previews
 
 El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para animaciones. No recalcular valores en el frontend — usar lo que devuelve el server.
 
-- **`previews`** (en `/game/new`, `/game/turn` y `/game/state`): por acción, `stamina_delta`, `hp_delta`, `hypoxia_delta`, `altitude_delta`, `fall_chance`, `fixed_ropes`, `available/reason`. Los calcula `app/core/preview.py` corriendo el motor real; `ActionPanel` los muestra. **Nunca** copiar fórmulas del motor al frontend.
+- **`previews`** (en `/game/new`, `/game/turn` y `/game/state`): por acción, `stamina_delta`, `hp_delta`, `hypoxia_delta`, `altitude_delta`, `fall_chance`, `fixed_ropes`, `available/reason`. Los calcula `app/core/preview.py` corriendo el motor real; `ActionDeck` los muestra. **Nunca** copiar fórmulas del motor al frontend.
 - **`GET /game/roles`**: catálogo de roles desde `balance.toml` (máximos, equipo total, texto de habilidad). `RoleSelection` lo consume; no hay roles escritos a mano en el frontend.
 
 ---
@@ -120,7 +120,7 @@ El backend devuelve `TurnDeltas` en cada respuesta. El frontend los usa para ani
 - **Python datetime:** usar `datetime.now(timezone.utc)` — NO `datetime.utcnow()` (deprecated)
 - **Session management:** session_id en `localStorage` bajo key `mors_session_id`
 - **Pinia store en composables:** `useGameLoop` inyecta stores explícitamente — no hace `useStore()` sin argumento
-- **ConfirmModal:** se abre desde `useGameLoop.executeAction()` para acciones costosas
+- **ConfirmModal:** se abre desde `useGameLoop.executeAction()` solo para acciones que pueden matarte (`confirmationFor` en `utils/turnRules.ts`)
 - **Tailwind custom colors:** `snow`, `ice`, `glacier`, `peak`, `danger`, `warning`, `success`, `mors`, `death-zone`
 
 ---

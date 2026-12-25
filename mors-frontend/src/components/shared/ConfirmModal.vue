@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useUiStore } from '@/stores/uiStore'
 
+defineEmits<{ confirm: []; cancel: [] }>()
+
 const ui = useUiStore()
 </script>
 
@@ -30,9 +32,9 @@ const ui = useUiStore()
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
-            <h3 class="text-lg font-semibold text-danger">Acción Peligrosa</h3>
+            <h3 class="text-lg font-semibold text-danger">Esto puede matarte</h3>
           </div>
-          <h3 v-else class="text-lg font-semibold text-snow mb-3">Confirmar Acción</h3>
+          <h3 v-else class="text-lg font-semibold text-snow mb-3">Es arriesgado</h3>
 
           <p
             class="mb-6 leading-relaxed"
@@ -55,7 +57,7 @@ const ui = useUiStore()
                 : 'border-danger/30 bg-danger/8 text-danger hover:bg-danger/15'"
               @click="$emit('confirm')"
             >
-              {{ ui.confirmIsDanger ? 'Confirmar' : 'Confirmar' }}
+              {{ ui.confirmIsDanger ? 'Hacerlo igual' : 'Arriesgarme' }}
             </button>
           </div>
         </div>

@@ -13,19 +13,9 @@ Todas van en `mors-frontend/public/images/` con el nombre indicado. El código y
 
 ---
 
-## 1. `menu-k2.jpg` — respaldo del menú (prioridad baja)
+## 1. Respaldo sin WebGL: resuelto
 
-> El menú ahora usa el **K2 en 3D con relieve real** (ver `docs/terreno-3d.md`). Esta foto solo aparece si el navegador no tiene WebGL. Conseguila al final, o nunca.
-
-
-- **Tamaño:** 2560 × 1440.
-- **Qué:** el K2 entero, reconocible por su pirámide, a la hora azul o justo antes del amanecer. Vista desde el sureste (glaciar Baltoro / Concordia), la clásica.
-- **Encuadre:** la montaña en el **tercio derecho**. La mitad izquierda tiene que ser cielo o sombra casi negra, porque ahí van el logo, el título y los botones.
-- **Ambiente:** silencio y escala. Cielo azul profundo o con estrellas tenues; nieve con luz fría.
-
-**Versión móvil `menu-k2-mobile.jpg`** (1080 × 1920): la misma montaña, centrada y en la **mitad inferior**; la mitad superior oscura para el texto.
-
-> Prompt sugerido (si se genera): *K2 mountain at blue hour before dawn, seen from Concordia on the Baltoro glacier, documentary expedition photography, pyramid summit on the right third, left half deep dark sky with faint stars, cold blue and black tones, low exposure, no people, no orange, ultra wide, 16:9*
+`k2-respaldo.jpg` es una captura de la propia escena 3D. La usan el menú y la partida si el navegador no tiene WebGL. No hace falta buscar foto.
 
 ## 2. `summit.jpg` — pantalla de cima (prioridad alta)
 

@@ -16,14 +16,17 @@
   --color-mors: #0C1217;         /* superficie de paneles */
   --color-peak: #151D25;         /* superficie elevada */
   --color-line: #1F2A33;         /* bordes y divisores */
+  --color-edge: #3A4854;         /* borde de controles */
   --color-snow: #EAF0F4;         /* texto principal */
   --color-ice: #A9B8C4;          /* texto secundario */
   --color-signal: #FF6B2C;       /* naranja expedición: acento de marca y acción principal */
   --color-signal-dark: #E8551C;
+  --color-signal-soft: #FF8A57;  /* naranja legible en texto chico */
   --color-glacier: #5CC8FF;      /* oxígeno, información, frío */
   --color-frost: #A8D8EA;
   --color-warning: #FFC53D;      /* stamina, precaución (ámbar, no se confunde con el naranja) */
   --color-danger: #F2495C;       /* HP, peligro */
+  --color-danger-soft: #FF7383;  /* rojo legible en texto chico */
   --color-death-zone: #B3122E;
   --color-success: #3DD68C;
   --color-storm: #5B6B78;
@@ -73,26 +76,8 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes snow-drift {
-  0% { transform: translateY(-10px) translateX(0); opacity: 0; }
-  10% { opacity: 0.8; }
-  90% { opacity: 0.8; }
-  100% { transform: translateY(100vh) translateX(20px); opacity: 0; }
-}
-
 .animate-fade-in {
   animation: fade-in 0.6s ease-out forwards;
-}
-
-/* Snow particle effect */
-.snow-particle {
-  position: fixed;
-  width: 2px;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.6);
-  border-radius: 50%;
-  pointer-events: none;
-  animation: snow-drift linear infinite;
 }
 
 /* Glass morphism utility */
@@ -198,117 +183,19 @@ body {
   padding: 1.25rem;
 }
 
-/* Stat bar glow effects */
-.stat-bar-glow-danger {
-  box-shadow: 0 0 8px rgba(242, 73, 92, 0.3), inset 0 0 4px rgba(242, 73, 92, 0.1);
+/* Etiquetas de campos y cotas sobre el K2 en 3D (las crea three/k2Scene.ts) */
+.k2-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: var(--color-abyss);
+  font: 13px/1.3 var(--font-mono);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.3s ease;
 }
-
-.stat-bar-glow-warning {
-  box-shadow: 0 0 8px rgba(255, 197, 61, 0.3), inset 0 0 4px rgba(255, 197, 61, 0.1);
+@media (max-width: 1279px) {
+  .k2-label { padding: 1px 5px; font-size: 12px; }
 }
-
-.stat-bar-glow-glacier {
-  box-shadow: 0 0 8px rgba(92, 200, 255, 0.3), inset 0 0 4px rgba(92, 200, 255, 0.1);
-}
-
-/* Death zone: subtle red pulsing inset shadow */
-@keyframes death-zone-pulse {
-  0%, 100% { box-shadow: inset 0 0 0 rgba(220, 38, 38, 0); }
-  50% { box-shadow: inset 0 0 60px rgba(220, 38, 38, 0.08); }
-}
-
-.death-zone-inset {
-  animation: death-zone-pulse 3s ease-in-out infinite;
-}
-
-/* Storm: subtle screen shake */
-@keyframes storm-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(0.5px); }
-  75% { transform: translateX(-0.5px); }
-}
-
-.storm-shake {
-  animation: storm-shake 8s ease-in-out infinite;
-}
-
-/* Despair overlay: radial gradient vignette */
-.despair-overlay {
-  background: radial-gradient(ellipse at center, transparent 50%, rgba(220, 38, 38, 0.06) 100%);
-  pointer-events: none;
-}
-
-/* Night vignette: darker edges */
-.night-vignette {
-  background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.5) 100%);
-  pointer-events: none;
-}
-
-/* Typewriter blinking cursor */
-@keyframes blink-cursor {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-.typing-cursor::after {
-  content: '|';
-  animation: blink-cursor 0.8s step-end infinite;
-  color: var(--color-glacier);
-  font-weight: 300;
-}
-
-/* Text shadow for despair state */
-.text-shadow-danger {
-  text-shadow: 0 0 8px rgba(242, 73, 92, 0.3);
-}
-
-/* Whiteout blur filter */
-.whiteout-blur {
-  filter: blur(0.5px) brightness(0.95);
-}
-
-/* StatsPanel death zone pulsing border */
-@keyframes stats-death-pulse {
-  0%, 100% { border-color: rgba(242, 73, 92, 0.15); }
-  50% { border-color: rgba(242, 73, 92, 0.5); }
-}
-
-.stats-death-zone {
-  animation: stats-death-pulse 3s ease-in-out infinite;
-}
-
-/* Delta indicator animations */
-@keyframes delta-rise {
-  0%   { opacity: 0; transform: translateY(0px); }
-  15%  { opacity: 1; transform: translateY(-4px); }
-  70%  { opacity: 1; transform: translateY(-10px); }
-  100% { opacity: 0; transform: translateY(-18px); }
-}
-
-@keyframes delta-fall-left {
-  0%   { opacity: 0; transform: translateY(0px) translateX(0px); }
-  15%  { opacity: 1; transform: translateY(4px) translateX(-2px); }
-  70%  { opacity: 1; transform: translateY(10px) translateX(-4px); }
-  100% { opacity: 0; transform: translateY(18px) translateX(-6px); }
-}
-
-@keyframes delta-fall-right {
-  0%   { opacity: 0; transform: translateY(0px) translateX(0px); }
-  15%  { opacity: 1; transform: translateY(4px) translateX(2px); }
-  70%  { opacity: 1; transform: translateY(10px) translateX(4px); }
-  100% { opacity: 0; transform: translateY(18px) translateX(6px); }
-}
-
-/* Depleted card shake on hover */
-@keyframes depleted-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-2px); }
-  40% { transform: translateX(2px); }
-  60% { transform: translateX(-1px); }
-  80% { transform: translateX(1px); }
-}
-
-.depleted-card:hover {
-  animation: depleted-shake 0.4s ease-in-out;
-}
-

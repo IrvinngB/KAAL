@@ -6,10 +6,10 @@ const ui = useUiStore()
 
 const borderColor = computed(() => {
   switch (ui.eventBannerType) {
-    case 'danger':  return 'border-danger/50 bg-danger/10'
-    case 'success': return 'border-success/50 bg-success/10'
-    case 'info':    return 'border-glacier/30 bg-glacier/5'
-    default:        return 'border-warning/40 bg-warning/8'
+    case 'danger':  return 'border-danger'
+    case 'success': return 'border-success'
+    case 'info':    return 'border-glacier'
+    default:        return 'border-warning'
   }
 })
 
@@ -51,10 +51,11 @@ const iconPath = computed(() => {
   >
     <div
       v-if="ui.showEventBanner"
-      class="fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-md w-full mx-auto px-4"
+      role="status"
+      class="absolute top-3 left-1/2 -translate-x-1/2 z-30 max-w-md w-full mx-auto px-4"
     >
       <div
-        class="glass-strong rounded-xl px-5 py-4 shadow-2xl border flex items-start gap-3"
+        class="bg-abyss rounded px-4 py-3 border-2 flex items-start gap-3"
         :class="borderColor"
       >
         <!-- Icon -->
@@ -64,7 +65,7 @@ const iconPath = computed(() => {
           </svg>
         </div>
         <!-- Text -->
-        <p class="text-sm leading-relaxed" :class="textColor">
+        <p class="text-[15px] leading-snug">
           {{ ui.eventBannerText }}
         </p>
       </div>

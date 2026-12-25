@@ -195,7 +195,7 @@ npm run build        # production build
 ### Flujo de un Turno
 
 ```
-Usuario → ActionPanel → ConfirmModal (si costosa)
+Usuario → ActionDeck → ConfirmModal (si puede matarte)
     ↓
 useGameLoop → POST /game/turn {session_id, action}
     ↓
