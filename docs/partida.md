@@ -30,3 +30,9 @@ Las tres comparten `ExpeditionLayout`: el panel a un lado y el K2 al otro (arrib
 - **Cima:** siempre al amanecer, sin importar el clima.
 - **El motor puede pasar de 8611 m** si caés en el último paso. La pantalla y el epitafio lo recortan a la altura del K2; la regla del motor no cambia.
 - **Recargar** en la partida, la muerte o la cima retoma la sesión guardada. El epitafio no se guarda: al recargar se muestra la última narrativa.
+
+# Guía de supervivencia
+
+La guía es un ascenso: cada capítulo ocurre a una altitud y el K2 acompaña con el punto en la ruta, el clima y la hora. En móvil la montaña queda fija arriba.
+
+Los números salen de `GET /game/rules` (`balance.toml`). El texto explica la regla y nunca copia el valor.

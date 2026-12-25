@@ -4,6 +4,7 @@ from app.core.preview import action_previews
 from app.models.roles_registry import ROLES, role_catalog
 from app.schemas.game import NewGameRequest, NewGameResponse, TurnRequest, TurnResponse
 from app.services.game_service import GameService, SessionExpiredError
+from app.services.rules_service import rules_summary
 
 
 router = APIRouter(prefix="/game", tags=["game"])
@@ -21,6 +22,12 @@ def _get_game_service() -> GameService:
 async def list_roles():
     """Roles con sus máximos, equipo y habilidad reales (salen de balance.toml)."""
     return {"roles": role_catalog()}
+
+
+@router.get("/rules")
+async def game_rules():
+    """Números del juego para la guía (salen de balance.toml)."""
+    return rules_summary()
 
 
 @router.post("/new", response_model=NewGameResponse, status_code=status.HTTP_201_CREATED)
