@@ -1,89 +1,105 @@
 <script setup lang="ts">
+/** El final: dónde quedaste en la montaña y cuánto faltaba. */
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
 import { useGameLoop } from '@/composables/useGameLoop'
+import ExpeditionLayout from '@/components/shared/ExpeditionLayout.vue'
+import K2Mountain from '@/components/terrain/K2Mountain.vue'
+import { SUMMIT_ALTITUDE } from '@/utils/turnRules'
 
 const router = useRouter()
 const game = useGameStore()
 const { startFresh } = useGameLoop()
 
-const causeLabels: Record<string, string> = {
-  DEAD_EXHAUSTION: 'Agotamiento',
-  DEAD_COLD: 'Congelamiento',
-  DEAD_FALL: 'Caída',
-  DEAD_STORM: 'Tormenta',
-  DEAD_EDEMA: 'Edema Pulmonar',
+const HEADLINES: Record<string, string> = {
+  DEAD_EXHAUSTION: 'El cuerpo no dio más',
+  DEAD_COLD: 'Te venció el frío',
+  DEAD_FALL: 'Caíste',
+  DEAD_STORM: 'Te alcanzó la tormenta',
+  DEAD_EDEMA: 'Tus pulmones no dieron más',
 }
+const headline = computed(() => HEADLINES[game.state?.death_cause ?? ''] ?? 'La montaña ganó')
+// El último paso puede pasarse de la cumbre y terminar en caída: la montaña mide 8611 m
+const toMountain = (m: number) => Math.round(Math.min(m, SUMMIT_ALTITUDE))
+const altitude = computed(() => toMountain(game.altitude))
+const left = computed(() => SUMMIT_ALTITUDE - altitude.value)
+/** Al retomar una partida terminada no hay epitafio: queda lo último que pasó. */
+const words = computed(() => (game.epitaph || game.lastNarrative).split('\n\n').filter(Boolean))
 
 async function onRetry() {
+  const role = game.state?.role
   await game.endGame()
-  localStorage.removeItem('mors_session_id')
-  await startFresh()
-  router.push('/game')
+  await startFresh(role)
+  if (game.sessionId) router.push('/game')
 }
 </script>
 
 <template>
-  <div class="min-h-screen bg-gradient-to-b from-abyss via-mors to-danger/10 text-snow flex flex-col items-center justify-center p-8 relative overflow-hidden">
-    <!-- Decorative elements -->
-    <div class="absolute inset-0 overflow-hidden pointer-events-none">
-      <div class="absolute top-1/3 left-1/3 w-64 h-64 bg-danger/5 rounded-full blur-3xl" />
-      <div class="absolute bottom-1/3 right-1/3 w-96 h-96 bg-peak/20 rounded-full blur-3xl" />
-    </div>
-
-    <div class="relative z-10 text-center animate-fade-in max-w-lg w-full">
-      <!-- Death icon -->
-      <div class="mb-8">
-        <svg class="w-20 h-20 mx-auto text-danger/60" viewBox="0 0 100 100" fill="currentColor">
-          <circle cx="50" cy="50" r="40" stroke="currentColor" stroke-width="4" fill="none" />
-          <path d="M35 35 L65 65 M65 35 L35 65" stroke="currentColor" stroke-width="4" stroke-linecap="round" />
-        </svg>
+  <ExpeditionLayout v-if="game.state">
+    <template #mountain>
+      <div class="absolute inset-0">
+        <K2Mountain
+          class="mourning"
+          :altitude="game.altitude"
+          :weather="game.state.weather"
+          :night="game.isNight"
+          fallen
+          interactive
+          :label="`El K2 en 3D. Quedaste a ${altitude} metros; la línea punteada es lo que faltaba.`"
+        >
+          <template #climber>
+            <span class="font-display font-extrabold text-[23px] xl:text-[28px] leading-none">{{ altitude }} m</span>
+          </template>
+          <template #fallback>
+            <div class="absolute inset-0 bg-peak bg-cover bg-center bg-[url(/images/k2-respaldo.jpg)]" />
+          </template>
+        </K2Mountain>
       </div>
+    </template>
 
-      <h1 class="text-6xl md:text-7xl font-black tracking-wider text-danger mb-4">FIN</h1>
-
-      <p class="text-xl text-ice/70 mb-1 font-medium">
-        {{ causeLabels[game.state?.death_cause ?? ''] || 'Causa desconocida' }}
-      </p>
-      <p class="text-sm text-ice/40 mb-10">Altitud máxima: {{ game.maxAltitude.toFixed(0) }}m</p>
-
-      <!-- Last narrative (turn narrative) -->
-      <div
-        v-if="game.lastNarrative && !game.epitaph"
-        class="glass-strong rounded-xl p-6 mb-6 border border-white/10 text-left"
-      >
-        <h2 class="text-xs font-semibold text-ice/40 uppercase tracking-wider mb-3">Último turno</h2>
-        <p class="text-ice/60 text-sm leading-relaxed">{{ game.lastNarrative }}</p>
-      </div>
-
-      <!-- Epitaph card (shown when available) -->
-      <div
-        v-if="game.epitaph"
-        class="glass-strong rounded-xl p-6 mb-10 border border-danger/25 text-left"
-      >
-        <h2 class="text-xs font-semibold text-danger/50 uppercase tracking-wider mb-4">Epitafio</h2>
-        <p class="text-ice/70 italic text-sm leading-relaxed font-light">
-          {{ game.epitaph }}
+    <div class="my-auto flex flex-col gap-6 xl:gap-8">
+      <div class="flex flex-col gap-3">
+        <h1 class="font-display font-extrabold text-[44px] xl:text-[64px] leading-[0.95] text-danger-soft text-balance">{{ headline }}</h1>
+        <p v-if="left === 0" class="text-lg xl:text-xl">Fue en el último paso, con la cima delante.</p>
+        <p v-else class="text-lg xl:text-xl">
+          Te faltaban <span class="font-mono font-semibold">{{ left }} m</span> para la cima.
         </p>
       </div>
 
-      <!-- Actions -->
-      <div class="flex flex-col sm:flex-row gap-4 justify-center">
-        <button
-          id="btn-retry"
-          class="btn-danger text-lg tracking-wide"
-          @click="onRetry"
-        >
-          Intentar de Nuevo
-        </button>
-        <button
-          id="btn-menu"
-          class="btn-secondary text-lg tracking-wide"
-          @click="router.push('/')"
-        >
-          Menú Principal
-        </button>
+      <div class="flex flex-col gap-3 text-base xl:text-[17px] leading-relaxed text-ice">
+        <p v-for="(p, i) in words" :key="i">{{ p }}</p>
+      </div>
+
+      <dl class="grid grid-cols-3 gap-4 border-y border-line py-4">
+        <div>
+          <dt class="text-sm text-ice">Punto más alto</dt>
+          <dd class="font-mono font-semibold text-lg">{{ toMountain(game.maxAltitude) }} m</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-ice">Turnos</dt>
+          <dd class="font-mono font-semibold text-lg">{{ game.turn }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-ice">Rol</dt>
+          <dd class="font-semibold leading-snug">{{ game.roleDisplayName }}</dd>
+        </div>
+      </dl>
+
+      <div class="flex flex-col gap-3">
+        <p v-if="game.error" role="alert" class="text-danger-soft">No se pudo empezar la partida: {{ game.error }}</p>
+        <button id="btn-retry" class="cta" :disabled="game.isLoading" @click="onRetry">Volver a intentarlo</button>
+        <div class="grid grid-cols-2 gap-3">
+          <button class="cta-quiet" @click="router.push('/role-selection')">Cambiar de rol</button>
+          <button id="btn-menu" class="cta-quiet" @click="router.push('/')">Ir al menú</button>
+        </div>
       </div>
     </div>
-  </div>
+  </ExpeditionLayout>
 </template>
+
+<style scoped>
+.mourning :deep(canvas) {
+  filter: saturate(0.5) brightness(0.8);
+}
+</style>

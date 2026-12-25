@@ -26,13 +26,15 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import type { WeatherState } from '@/api/types'
-import { approach, atmosphereFor, MOON, SUN } from './atmosphere'
+import { approach, atmosphereFor, dawnAtmosphere, MOON, SUN } from './atmosphere'
 import { flakeFragment, flakeVertex, skyFragment, skyVertex, terrainFragment, terrainVertex } from './shaders'
 import { bakeTerrain } from './terrainBake'
 import { buildRoute, CAMPS, EXTENT_KM, loadHeights, pointAt, routeIndexFor, toY } from './terrainData'
 
 /** hero = fondo del menú; board = tablero de la partida. */
 export type K2Variant = 'hero' | 'board'
+/** position = del escalador a la cima; route = toda la ruta. */
+export type K2Framing = 'position' | 'route'
 
 export interface Insets {
   top: number
@@ -54,6 +56,9 @@ export interface K2SceneOptions {
   weather?: WeatherState
   night?: boolean
   insets?: Insets
+  framing?: K2Framing
+  /** Primera luz, sin importar el clima (pantalla de cima). */
+  dawn?: boolean
 }
 
 export interface K2SceneController {
@@ -144,7 +149,7 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
   const camera = new PerspectiveCamera(hero ? 34 : 44, 1, 0.03, 60)
 
   // ----- Luz, cielo y clima -----
-  const air = atmosphereFor(opts.weather ?? 'CLEAR', opts.night ?? false)
+  const air = opts.dawn ? dawnAtmosphere() : atmosphereFor(opts.weather ?? 'CLEAR', opts.night ?? false)
   let airGoal = air
   const shared: Record<string, IUniform> = {
     uZenith: { value: air.zenith },
@@ -289,6 +294,10 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
   let climber: Vector3 | null = null
   let preview: Vector3 | null = null
 
+  // Punto más bajo que tiene que verse
+  const base = pointAt(route, routeIndexFor(route, 5300))
+  const foot = () => (opts.framing === 'route' ? base : climber)
+
   const projected = new Vector3()
   const place = (azimuth: number, v: typeof goal) => {
     if (camera.fov !== v.fov) {
@@ -314,7 +323,8 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
     // Otros ángulos por si una loma tapa al escalador (pasa cerca del campo base)
     for (const azimuth of [0.5, 0.3, 0.1, -0.1, 0.75, -0.3]) {
       fitView(azimuth)
-      if (!climber || !occluded(climber)) break
+      const f = foot()
+      if (!f || !occluded(f)) break
     }
   }
 
@@ -332,10 +342,11 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
     const free = heightPx - insets.top - insets.bottom
     const top = insets.top + Math.min(64, free * 0.16)
     const bottom = heightPx - insets.bottom - Math.min(72, free * 0.17)
-    goal.target.copy(climber ?? summit).lerp(summit, 0.5)
+    const low = foot()
+    goal.target.copy(low ?? summit).lerp(summit, 0.5)
     const fits = () => {
       place(baseAzimuth, goal)
-      return !climber || screenY(climber) - screenY(summit) <= bottom - top
+      return !low || screenY(low) - screenY(summit) <= bottom - top
     }
     // Primero alejarse; si ni así entra (al principio de la ruta), abrir el lente
     goal.distance = MAX_DISTANCE
@@ -348,9 +359,9 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
       else lo = goal.distance
     }
     place(baseAzimuth, goal)
-    goal.offsetY = (top + bottom) / 2 - (screenY(climber ?? summit) + screenY(summit)) / 2
+    goal.offsetY = (top + bottom) / 2 - (screenY(low ?? summit) + screenY(summit)) / 2
     // Si la ruta no entra entera, se prioriza ver al escalador
-    if (climber) goal.offsetY = Math.min(goal.offsetY, bottom - screenY(climber))
+    if (low) goal.offsetY = Math.min(goal.offsetY, bottom - screenY(low))
   }
 
   function applyOffset() {
@@ -537,6 +548,7 @@ export async function createK2Scene(canvas: HTMLCanvasElement, opts: K2SceneOpti
       requestFrame()
     },
     setAtmosphere(weather, night) {
+      if (opts.dawn) return
       airGoal = atmosphereFor(weather, night)
       requestFrame()
     },

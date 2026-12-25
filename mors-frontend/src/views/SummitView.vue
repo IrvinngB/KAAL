@@ -1,115 +1,70 @@
 <script setup lang="ts">
+/** La recompensa: el K2 entero con la primera luz y la ruta completa en naranja. */
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
-import { useGameLoop } from '@/composables/useGameLoop'
-import { computed } from 'vue'
+import ExpeditionLayout from '@/components/shared/ExpeditionLayout.vue'
+import K2Mountain from '@/components/terrain/K2Mountain.vue'
+import { SUMMIT_ALTITUDE } from '@/utils/turnRules'
 
 const router = useRouter()
 const game = useGameStore()
-const { startFresh } = useGameLoop()
 
-// The epitaph field contains the summit narrative when status is SUMMIT
-const summitNarrative = computed(() => game.epitaph || '')
+// Con la partida en la cima, `epitaph` trae la narrativa de cumbre
+const words = computed(() => (game.epitaph || game.lastNarrative).split('\n\n').filter(Boolean))
 
-// Parse the narrative into lines for display (separated by \n\n)
-const narrativeLines = computed(() => {
-  if (!summitNarrative.value) return []
-  return summitNarrative.value.split('\n\n').filter(Boolean)
+const verdict = computed(() => {
+  const p = game.state?.player
+  const score = ((p?.hp ?? 100) + (p?.stamina ?? 100)) / 2
+  if (score > 60) return 'Expedición dominante.'
+  if (score > 25) return 'Victoria sufrida.'
+  return 'Un milagro en la montaña.'
 })
-
-function conditionLabel() {
-  const hp = game.state?.player.hp ?? 100
-  const stamina = game.state?.player.stamina ?? 100
-  const score = (hp + stamina) / 2
-  if (score > 60) return 'Expedición dominante'
-  if (score > 25) return 'Victoria sufrida'
-  return 'Milagro en la montaña'
-}
-
-async function onNewGame() {
-  await game.endGame()
-  localStorage.removeItem('mors_session_id')
-  await startFresh()
-  router.push('/game')
-}
+const facts = computed(() => [
+  { label: 'Turnos', value: game.turn },
+  { label: 'HP', value: Math.ceil(game.state?.player.hp ?? 0) },
+  { label: 'Stamina', value: Math.ceil(game.state?.player.stamina ?? 0) },
+])
 </script>
 
 <template>
-  <div class="min-h-screen bg-gradient-to-b from-abyss via-[#08081a] to-success/10 text-snow flex flex-col items-center justify-center p-8 relative overflow-hidden">
-    <!-- Decorative elements -->
-    <div class="absolute inset-0 overflow-hidden pointer-events-none">
-      <div class="absolute top-1/4 left-1/4 w-64 h-64 bg-success/5 rounded-full blur-3xl" />
-      <div class="absolute bottom-1/4 right-1/4 w-96 h-96 bg-glacier/5 rounded-full blur-3xl" />
-    </div>
+  <ExpeditionLayout v-if="game.state">
+    <template #mountain>
+      <K2Mountain :altitude="SUMMIT_ALTITUDE" framing="route" dawn interactive label="El K2 en 3D al amanecer, con la ruta Abruzzi completa hasta la cima">
+        <template #climber>
+          <span class="font-display font-extrabold text-[23px] xl:text-[28px] leading-none">{{ SUMMIT_ALTITUDE }} m</span>
+        </template>
+        <template #fallback>
+          <div class="absolute inset-0 bg-peak bg-cover bg-center bg-[url(/images/k2-respaldo.jpg)]" />
+        </template>
+      </K2Mountain>
+    </template>
 
-    <div class="relative z-10 text-center animate-fade-in max-w-2xl">
-      <!-- Summit icon -->
-      <div class="mb-6">
-        <svg class="w-20 h-20 mx-auto text-success/80" viewBox="0 0 100 100" fill="currentColor">
-          <path d="M50 10 L70 40 L90 35 L60 60 L80 90 L50 70 L20 90 L40 60 L10 35 L30 40 Z" />
-        </svg>
+    <div class="my-auto flex flex-col gap-6 xl:gap-8">
+      <div class="flex flex-col gap-3">
+        <h1 class="font-display font-extrabold text-[52px] xl:text-[80px] leading-[0.92] text-balance">Llegaste a la cima</h1>
+        <p class="text-lg xl:text-xl"><span lang="ne">टुप्पोमा पुग्यो</span>. {{ verdict }}</p>
       </div>
 
-      <h1 class="text-5xl md:text-6xl font-black tracking-wider text-success mb-2">CIMA</h1>
-      <p class="text-lg text-ice/60 mb-1">8.611m — K2</p>
-      <p class="text-sm text-ice/40 italic mb-8">Tunduki pugyo (टुप्पोमा पुग्यो) — Se alcanzó la cumbre</p>
+      <div class="flex flex-col gap-3 text-base xl:text-[17px] leading-relaxed text-ice">
+        <p v-for="(p, i) in words" :key="i" :class="i === 0 ? 'text-snow' : ''">{{ p }}</p>
+      </div>
 
-      <!-- Summit narrative from backend -->
-      <div
-        v-if="narrativeLines.length > 0"
-        class="glass-strong rounded-xl p-6 mb-8 border border-success/20 text-left"
-      >
-        <div
-          v-for="(line, i) in narrativeLines"
-          :key="i"
-          class="text-sm leading-relaxed text-ice/80"
-          :class="{ 'text-snow font-medium': i === 0 }"
-        >
-          {{ line }}
-          <br v-if="i < narrativeLines.length - 1" class="mb-3">
+      <dl class="grid grid-cols-[auto_auto_auto_minmax(0,1fr)] gap-x-6 border-y border-line py-4">
+        <div v-for="f in facts" :key="f.label">
+          <dt class="text-sm text-ice">{{ f.label }}</dt>
+          <dd class="font-mono font-semibold text-lg">{{ f.value }}</dd>
         </div>
-      </div>
-
-      <!-- Stats card -->
-      <div class="glass-strong rounded-xl p-6 mb-10 border border-white/10">
-        <div class="flex items-center justify-center gap-2 mb-4">
-          <span class="text-xs font-semibold text-success uppercase tracking-wider">{{ conditionLabel() }}</span>
+        <div>
+          <dt class="text-sm text-ice">Rol</dt>
+          <dd class="font-semibold leading-snug">{{ game.roleDisplayName }}</dd>
         </div>
-        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-6 text-sm">
-          <div>
-            <dt class="text-ice/50 mb-1 text-xs">Turnos</dt>
-            <dd class="text-xl font-mono font-bold text-snow">{{ game.turn }}</dd>
-          </div>
-          <div>
-            <dt class="text-ice/50 mb-1 text-xs">Altitud</dt>
-            <dd class="text-xl font-mono font-bold text-snow">{{ game.maxAltitude.toFixed(0) }}m</dd>
-          </div>
-          <div>
-            <dt class="text-ice/50 mb-1 text-xs">HP</dt>
-            <dd class="text-xl font-mono font-bold text-snow">{{ game.state?.player.hp.toFixed(0) }}</dd>
-          </div>
-          <div>
-            <dt class="text-ice/50 mb-1 text-xs">Stamina</dt>
-            <dd class="text-xl font-mono font-bold text-snow">{{ game.state?.player.stamina.toFixed(0) }}</dd>
-          </div>
-        </dl>
-      </div>
+      </dl>
 
-      <!-- Actions -->
-      <div class="flex flex-col sm:flex-row gap-4 justify-center">
-        <button
-          class="btn-primary text-lg tracking-wide"
-          @click="onNewGame"
-        >
-          Nueva Expedición
-        </button>
-        <button
-          class="btn-secondary text-lg tracking-wide"
-          @click="router.push('/')"
-        >
-          Menú Principal
-        </button>
+      <div class="flex flex-col gap-3">
+        <button id="btn-new" class="cta" @click="router.push('/role-selection')">Nueva expedición</button>
+        <button class="cta-quiet" @click="router.push('/')">Ir al menú</button>
       </div>
     </div>
-  </div>
+  </ExpeditionLayout>
 </template>

@@ -20,3 +20,13 @@
 ## Tamaños
 
 Desde 1280 px, disposición de escritorio. Por debajo, la de móvil. Probado en 360 × 740, 390 × 844, 1024 × 768, 1280 × 720, 1366 × 768, 1440 × 900 y 1920 × 1080.
+
+# Roles, muerte y cima
+
+Las tres comparten `ExpeditionLayout`: el panel a un lado y el K2 al otro (arriba en móvil).
+
+- **Roles:** ordenados de fácil a difícil. La marca blanca de cada barra es 100, el máximo sin rol; la barra va de 80 a 120.
+- **Muerte:** la montaña con el clima y la hora en que moriste. "Volver a intentarlo" mantiene el rol.
+- **Cima:** siempre al amanecer, sin importar el clima.
+- **El motor puede pasar de 8611 m** si caés en el último paso. La pantalla y el epitafio lo recortan a la altura del K2; la regla del motor no cambia.
+- **Recargar** en la partida, la muerte o la cima retoma la sesión guardada. El epitafio no se guarda: al recargar se muestra la última narrativa.

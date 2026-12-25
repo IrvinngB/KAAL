@@ -1,4 +1,5 @@
 import random
+from app import balance
 from app.services.narrative import general
 from app.services.narrative import role_sherpa
 from app.services.narrative import role_clasico
@@ -479,6 +480,8 @@ def generate_epitaph(
     base = _select_from_list(cause_epitaphs)
 
     parts = [base]
+    # El último paso puede pasarse de la cumbre y terminar en caída
+    max_altitude = min(max_altitude, balance.CURRENT.altitude.summit)
 
     # Role-specific epitaph addition
     if role and role in ROLE_EPITAPH_SUFFIX:

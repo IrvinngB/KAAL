@@ -131,7 +131,10 @@ mors-frontend/
 │       │   └── NarrativeLog.vue       # Bitácora completa
 │       ├── terrain/
 │       │   └── K2Mountain.vue         # K2 en 3D (docs/terreno-3d.md)
+│       ├── roles/
+│       │   └── RoleOption.vue         # Un rol: resumen y detalle
 │       └── shared/
+│           ├── ExpeditionLayout.vue   # Panel + K2 (roles, muerte, cima)
 │           ├── GameIcon.vue
 │           └── ConfirmModal.vue
 ├── vite.config.ts                 # Vue + Tailwind (@tailwindcss/vite plugin)
